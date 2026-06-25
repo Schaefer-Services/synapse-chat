@@ -43,27 +43,22 @@
 //  Concurrency
 //  -----------
 //  `SynapseAPI` is `Sendable` and all its methods are `nonisolated`.
-//  All instance state is `let`-bound, and the dependencies
+//  All instance state is `nonisolated let`-bound, and the dependencies
 //  (`URLSession`, `JSONEncoder`, `JSONDecoder`, `KeychainHelper`)
-//  are themselves `Sendable`. Making the class `Sendable` lets
-//  view-models and tests call API methods synchronously from any
-//  isolation domain.
+//  are themselves `Sendable`. The explicit `nonisolated` on the
+//  stored properties is REQUIRED — under
+//  `-default-isolation=MainActor`, `let` properties default to
+//  MainActor-isolated even on `Sendable` classes, which means
+//  `nonisolated` methods would access them via an implicit actor
+//  hop that silently fails under `NonisolatedNonsendingByDefault`.
 //
 //  The static `defaultSession` override is `nonisolated(unsafe)`
 //  because it is set exactly once at app launch (in
 //  `Synapse_ChatApp.init()` when `-UITestMockMode` is passed)
 //  before any `SynapseAPI` instance is created and before any
 //  concurrent access can occur. `URLSession` itself is thread-safe
-//  for reads, so even concurrent reads of the post-launch value are
-//  safe. `nonisolated(unsafe)` is the official Swift annotation for
-//  "I have verified this access pattern is race-free" — it does not
-//  introduce synchronization, it just asserts the safety.
-//
-//  All private response structs are `nonisolated struct` so their
-//  `Decodable` conformances can satisfy the
-//  `T: Decodable & Sendable` requirement on `perform<T>`. Without
-//  `nonisolated`, Xcode 26's `-default-isolation=MainActor` keeps
-//  the conformances MainActor-isolated even on `Sendable` types.
+//  for reads. `nonisolated(unsafe)` is the official Swift annotation
+//  that asserts "I have verified this access pattern is race-free".
 //
 
 import Foundation
@@ -138,9 +133,13 @@ final class SynapseAPI: Sendable {
     nonisolated static let productionBaseURL: URL = URL(string: "https://synapse.schaefer.zone")
         ?? URL(fileURLWithPath: "/")
 
-    let baseURL: URL
-    let session: URLSession
-    let keychain: KeychainHelper
+    /// All stored properties are `nonisolated let` — required so that
+    /// the `nonisolated` methods below can access them without an
+    /// implicit MainActor hop (which would silently fail under
+    /// `NonisolatedNonsendingByDefault`).
+    nonisolated let baseURL: URL
+    nonisolated let session: URLSession
+    nonisolated let keychain: KeychainHelper
 
     /// Global override for the default `URLSession`. Used by UI tests
     /// to inject `UITestMockURLProtocol` into every `SynapseAPI`
