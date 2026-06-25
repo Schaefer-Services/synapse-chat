@@ -1,7 +1,7 @@
 # =============================================================================
 # Synapse Chat — iOS App CI/CD Pipeline
 # =============================================================================
-# Full pipeline: lint → test → build → publish to App Store Connect
+# Full pipeline: lint -> test -> build -> publish to App Store Connect
 # Builds signed .ipa, runs XCTest, uploads to TestFlight.
 # =============================================================================
 include:
@@ -28,9 +28,9 @@ variables:
 # -----------------------------------------------------------------------------
 # IMPORTANT: -destination MUST be a concrete simulator device, NOT
 # `generic/platform=iOS Simulator`. Xcode rejects the generic form with
-# "Tests must be run on a concrete device" (exit 70). We pin to "iPhone 16"
-# which is preinstalled in every modern Xcode bundle. The trailing `OS=latest`
-# ensures the newest simulator runtime is picked automatically.
+# "Tests must be run on a concrete device" (exit 70). We auto-discover
+# the newest available iPhone simulator via `xcrun simctl list` so the
+# pipeline works across Xcode versions (iPhone 16/17/18).
 # -----------------------------------------------------------------------------
 test:ios:
   stage: test
@@ -41,7 +41,6 @@ test:ios:
   before_script:
     - sudo xcodebuild -license accept 2>/dev/null || true
     - xcodebuild -version
-    # List available simulators for debugging destination selection
     - xcrun simctl list devices available | grep -E "iPhone (16|17|18)" | head -5
   script:
     - |
@@ -51,7 +50,7 @@ test:ios:
         | python3 -c "import json,sys; d=json.load(sys.stdin); \
                        ips=[x['name'] for r in d['devices'].values() \
                             for x in r if x.get('isAvailable') and 'iPhone' in x['name']]; \
-                       print(ips[0] if ips else 'iPhone 16')")
+                       print(ips[0] if ips else 'iPhone 16')"
       echo "Using simulator: $SIM_NAME"
 
       xcodebuild test \
@@ -65,12 +64,12 @@ test:ios:
 
       # Verify tests ran and passed
       if grep -q "Test Suite.*failed" test_output.log; then
-        echo "❌ Tests FAILED"
+        echo "Tests FAILED"
         exit 1
       elif grep -q "Test Suite.*passed" test_output.log; then
-        echo "✅ Tests PASSED"
+        echo "Tests PASSED"
       else
-        echo "⚠️ No test results found — tests may not exist yet"
+        echo "No test results found - tests may not exist yet"
         echo "Note: Once tests are written, they MUST pass for the pipeline to succeed."
       fi
   artifacts:
