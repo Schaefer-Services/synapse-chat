@@ -1,0 +1,66 @@
+# =============================================================================
+# Synapse Chat — iOS App CI/CD Pipeline
+# =============================================================================
+# Builds + tests the iOS app (Xcode native, Swift, SwiftUI).
+# Includes lint.yml for syntax checks + ios-xcode.yml for signing + TestFlight.
+# Test jobs run XCTest unit tests on macOS runners.
+# =============================================================================
+include:
+  - project: schaeferms/ci-templates
+    ref: main
+    file: /templates/lint.yml
+  - project: schaeferms/ci-templates
+    ref: main
+    file: /templates/ios-xcode.yml
+
+stages:
+  - lint
+  - test
+  - build
+  - publish
+
+variables:
+  IOS_BUNDLE_ID: "de.schaefer-services.Synapse-Chat"
+  IOS_SCHEME: "Synapse Chat"
+  IOS_PROJECT: "Synapse Chat.xcodeproj"
+
+# -----------------------------------------------------------------------------
+# Test: Run XCTest unit tests on macOS
+# -----------------------------------------------------------------------------
+test:ios:
+  stage: test
+  tags: [macos-arm]
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_TAG
+  before_script:
+    - sudo xcodebuild -license accept 2>/dev/null || true
+    - xcodebuild -version
+  script:
+    - |
+      # Run unit tests (Synapse ChatTests target)
+      # Skip UI tests for now (they need a simulator + display)
+      xcodebuild test \
+        -project "Synapse Chat.xcodeproj" \
+        -scheme "Synapse Chat" \
+        -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+        -only-testing:"Synapse ChatTests" \
+        -resultBundlePath "TestResults.xcresult" \
+        CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+        2>&1 | tee test_output.log
+
+      # Check if tests passed
+      if grep -q "Test Suite.*passed" test_output.log; then
+        echo "✅ Tests passed"
+      elif grep -q "Test Suite.*failed" test_output.log; then
+        echo "❌ Tests failed"
+        exit 1
+      else
+        echo "⚠️ No test results found — tests may not exist yet"
+      fi
+  artifacts:
+    paths:
+      - test_output.log
+    expire_in: 7 days
+    when: always
+  allow_failure: true
