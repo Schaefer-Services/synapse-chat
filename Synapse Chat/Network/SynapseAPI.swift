@@ -110,9 +110,7 @@ enum SynapseAPIError: LocalizedError, Equatable {
 final class SynapseAPI {
 
     /// Production base URL. Overrideable in init for tests / previews.
-    /// The `??` fallback is a safety net for an impossible case (the
-    /// literal is a valid URL) — using it avoids a force-unwrap.
-    static let productionBaseURL: URL = URL(string: "https://synapse.schaefer.zone")
+    nonisolated static let productionBaseURL: URL = URL(string: "https://synapse.schaefer.zone")
         ?? URL(fileURLWithPath: "/")
 
     let baseURL: URL
@@ -122,7 +120,7 @@ final class SynapseAPI {
     /// Global override for the default URLSession. Used by UI tests to
     /// inject `UITestMockURLProtocol` into every `SynapseAPI` instance
     /// without changing call sites. In production this stays `.shared`.
-    static var defaultSession: URLSession = .shared
+    nonisolated static var defaultSession: URLSession = .shared
 
     private let decoder: JSONDecoder = {
         let d = JSONDecoder()
@@ -133,7 +131,7 @@ final class SynapseAPI {
         return e
     }()
 
-    init(
+    nonisolated init(
         baseURL: URL = SynapseAPI.productionBaseURL,
         session: URLSession? = nil,
         keychain: KeychainHelper = .shared

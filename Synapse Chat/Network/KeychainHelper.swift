@@ -24,7 +24,7 @@ import Security
 
 final class KeychainHelper {
 
-    static let shared = KeychainHelper()
+    nonisolated static let shared = KeychainHelper()
 
     /// Allow injection of a custom service/key (used by tests and previews).
     let service: String

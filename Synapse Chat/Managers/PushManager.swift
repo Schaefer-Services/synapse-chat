@@ -28,7 +28,7 @@ import UIKit
 @MainActor
 final class PushManager: NSObject, ObservableObject {
 
-    static let shared = PushManager()
+    nonisolated static let shared = PushManager()
 
     // MARK: - Published state
 
@@ -40,7 +40,7 @@ final class PushManager: NSObject, ObservableObject {
     private let api: SynapseAPI
     private let notificationCenter: UNUserNotificationCenter
 
-    init(
+    nonisolated init(
         api: SynapseAPI = SynapseAPI(),
         notificationCenter: UNUserNotificationCenter = .current()
     ) {

@@ -15,6 +15,7 @@
 import Foundation
 import Combine
 import SwiftUI
+import Combine
 
 @MainActor
 final class SettingsViewModel: ObservableObject {

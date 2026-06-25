@@ -24,7 +24,7 @@ class AuthManager: ObservableObject {
 
     /// Shared singleton for the app's root view. Prefer injecting an
     /// explicit instance in tests/previews.
-    static let shared = AuthManager()
+    nonisolated static let shared = AuthManager()
 
     // MARK: - Published state
 
@@ -44,7 +44,7 @@ class AuthManager: ObservableObject {
 
     // MARK: - Init
 
-    init(
+    nonisolated init(
         api: SynapseAPI = SynapseAPI(),
         keychain: KeychainHelper = .shared,
         defaults: UserDefaults = .standard
