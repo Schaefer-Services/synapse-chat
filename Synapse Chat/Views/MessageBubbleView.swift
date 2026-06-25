@@ -70,7 +70,7 @@ struct MessageBubbleView: View {
 
                 // Meta line (sender · timestamp)
                 HStack(spacing: 4) {
-                    Text(isHuman ? "You" : "AI")
+                    Text(isHuman ? NSLocalizedString("reply.you", comment: "") : NSLocalizedString("reply.ai", comment: ""))
                         .fontWeight(.medium)
                     Text("·")
                     Text(timestamp)
@@ -126,7 +126,7 @@ struct MessageBubbleView: View {
 
     @ViewBuilder
     private func replyQuoteView(quoted: String, role: String) -> some View {
-        let senderLabel = role.lowercased() == "human" ? "You" : "AI"
+        let senderLabel = role.lowercased() == "human" ? NSLocalizedString("reply.you", comment: "") : NSLocalizedString("reply.ai", comment: "")
         HStack(alignment: .top, spacing: 6) {
             Rectangle()
                 .fill(Color.secondary.opacity(0.6))

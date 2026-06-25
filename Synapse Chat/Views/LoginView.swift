@@ -43,10 +43,10 @@ struct LoginView: View {
                         .foregroundColor(.accentColor)
                         .accessibilityHidden(true)
 
-                    Text("Synapse Chat")
+                    Text("app.name")
                         .font(.largeTitle.bold())
 
-                    Text("Sign in to continue")
+                    Text("login.signin_continue")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 }
@@ -83,7 +83,7 @@ struct LoginView: View {
                             if isSubmitting {
                                 ProgressView()
                                     .controlSize(.small)
-                                    .tint(.white)
+                                    .foregroundColor(.white)
                             }
                             Text(isSubmitting ? "Signing in…" : "Sign In")
                                 .frame(maxWidth: .infinity)

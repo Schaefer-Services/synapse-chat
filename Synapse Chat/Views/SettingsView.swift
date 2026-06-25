@@ -24,9 +24,9 @@ struct SettingsView: View {
             Form {
 
                 // MARK: - Account
-                Section(header: Text("Account")) {
+                Section(header: Text("settings.account")) {
                     HStack {
-                        Text("Email")
+                        Text("settings.email")
                         Spacer()
                         Text(auth.currentUser?.email ?? "—")
                             .foregroundColor(.secondary)
@@ -34,7 +34,7 @@ struct SettingsView: View {
                             .truncationMode(.middle)
                     }
                     HStack {
-                        Text("Display Name")
+                        Text("settings.display_name")
                         Spacer()
                         Text(auth.currentUser?.displayName ?? "—")
                             .foregroundColor(.secondary)
@@ -44,7 +44,7 @@ struct SettingsView: View {
                 }
 
                 // MARK: - Appearance
-                Section(header: Text("Appearance")) {
+                Section(header: Text("settings.theme")) {
                     Picker("Theme", selection: $settings.theme) {
                         ForEach(ThemeMode.allCases, id: \.self) { mode in
                             Text(mode.displayName).tag(mode)
@@ -55,7 +55,7 @@ struct SettingsView: View {
                 }
 
                 // MARK: - Language
-                Section(header: Text("Language")) {
+                Section(header: Text("settings.language")) {
                     Picker("Language", selection: $settings.language) {
                         ForEach(LanguageCatalog.all) { lang in
                             HStack {
@@ -72,17 +72,17 @@ struct SettingsView: View {
 
                 // MARK: - Notifications
                 Section(
-                    header: Text("Notifications"),
-                    footer: Text("When enabled, Synapse will send push notifications for new agent replies.")
+                    header: Text("settings.notifications"),
+                    footer: Text("settings.push_desc")
                 ) {
                     Toggle("Enable Push Notifications", isOn: $settings.pushEnabled)
                         .accessibilityIdentifier("settings.push")
                 }
 
                 // MARK: - About
-                Section(header: Text("About")) {
+                Section(header: Text("settings.about")) {
                     HStack {
-                        Text("Version")
+                        Text("common.version")
                         Spacer()
                         Text(appVersion)
                             .foregroundColor(.secondary)
@@ -91,7 +91,7 @@ struct SettingsView: View {
                         Link(destination: url) {
                             HStack {
                                 Image(systemName: "globe")
-                                Text("Synapse Website")
+                                Text("settings.website")
                                 Spacer()
                                 Image(systemName: "arrow.up.right.square")
                                     .foregroundColor(.secondary)
@@ -109,7 +109,7 @@ struct SettingsView: View {
                     } label: {
                         HStack {
                             Spacer()
-                            Text("Sign Out")
+                            Text("common.sign_out")
                             Spacer()
                         }
                     }

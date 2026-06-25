@@ -19,12 +19,13 @@ enum ThemeMode: String, CaseIterable, Codable {
     case light
     case dark
 
-    /// User-facing label for pickers.
+    /// User-facing label for pickers. Uses i18n keys so the label
+    /// appears in the user's selected language.
     var displayName: String {
         switch self {
-        case .system: return "System"
-        case .light:  return "Light"
-        case .dark:   return "Dark"
+        case .system: return NSLocalizedString("settings.theme.system", comment: "")
+        case .light:  return NSLocalizedString("settings.theme.light", comment: "")
+        case .dark:   return NSLocalizedString("settings.theme.dark", comment: "")
         }
     }
 }

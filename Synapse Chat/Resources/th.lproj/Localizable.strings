@@ -34,3 +34,22 @@
 "common.retry" = "ลองอีกครั้ง";
 "common.cancel" = "ยกเลิก";
 "common.done" = "เสร็จสิ้น";
+
+/* Additional keys */
+"login.signin_continue" = "Sign in to continue";
+"settings.display_name" = "Display Name";
+"settings.push_desc" = "When enabled, Synapse will send push notifications for new agent replies.";
+"settings.website" = "Synapse Website";
+"settings.about" = "About";
+"settings.notifications" = "Notifications";
+"settings.email" = "Email";
+"chat.loading" = "Loading chat history…";
+"chat.empty_desc" = "Send a message below to start the conversation with your AI agent.";
+"chat.thinking" = "Synapse is thinking…";
+"chat.refresh" = "Refresh chat";
+"reply.you" = "Replying to You";
+"reply.ai" = "Replying to AI";
+"file.open" = "Open file";
+"common.ok" = "OK";
+"common.sign_out" = "Sign Out";
+"common.version" = "Version";

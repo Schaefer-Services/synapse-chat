@@ -34,3 +34,22 @@
 "common.retry" = "Wiederholen";
 "common.cancel" = "Abbrechen";
 "common.done" = "Fertig";
+
+/* Additional keys */
+"login.signin_continue" = "Melde dich an, um fortzufahren";
+"settings.display_name" = "Anzeigename";
+"settings.push_desc" = "Wenn aktiviert, sendet Synapse Push-Benachrichtigungen für neue KI-Antworten.";
+"settings.website" = "Synapse Website";
+"settings.about" = "Über";
+"settings.notifications" = "Benachrichtigungen";
+"settings.email" = "E-Mail";
+"chat.loading" = "Chat-Verlauf wird geladen…";
+"chat.empty_desc" = "Sende unten eine Nachricht, um die Konversation mit deiner KI zu starten.";
+"chat.thinking" = "Synapse denkt nach…";
+"chat.refresh" = "Chat aktualisieren";
+"reply.you" = "Antwort an dich";
+"reply.ai" = "Antwort an KI";
+"file.open" = "Datei öffnen";
+"common.ok" = "OK";
+"common.sign_out" = "Abmelden";
+"common.version" = "Version";

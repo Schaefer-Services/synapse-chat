@@ -155,7 +155,7 @@ struct ChatView: View {
     private var loadingPlaceholder: some View {
         VStack(spacing: 12) {
             ProgressView()
-            Text("Loading chat history…")
+            Text("chat.loading")
                 .font(.callout)
                 .foregroundColor(.secondary)
         }
@@ -168,9 +168,9 @@ struct ChatView: View {
             Image(systemName: "bubble.left.and.bubble.right")
                 .font(.system(size: 40))
                 .foregroundColor(.secondary)
-            Text("No messages yet")
+            Text("chat.no_messages")
                 .font(.headline)
-            Text("Send a message below to start the conversation with your AI agent.")
+            Text("chat.empty_desc")
                 .font(.callout)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -183,7 +183,7 @@ struct ChatView: View {
     private var sendingIndicator: some View {
         HStack {
             TypingDotsView()
-            Text("Synapse is thinking…")
+            Text("chat.thinking")
                 .font(.caption)
                 .foregroundColor(.secondary)
             Spacer()
@@ -202,7 +202,7 @@ struct ChatView: View {
                     .fill(Color.accentColor)
                     .frame(width: 3)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(replyTo.role.lowercased() == "human" ? "Replying to You" : "Replying to AI")
+                    Text(replyTo.role.lowercased() == "human" ? NSLocalizedString("reply.you", comment: "") : NSLocalizedString("reply.ai", comment: ""))
                         .font(.caption2)
                         .fontWeight(.semibold)
                         .foregroundColor(.secondary)
