@@ -41,8 +41,11 @@ final class UITestMockURLProtocol: URLProtocol {
         let path = url.path
         let method = request.httpMethod ?? "GET"
 
-        // POST /login — always succeeds with a test user + token.
+        // POST /login — succeeds unless `-UITestLoginFails` was passed.
         if path.hasSuffix("/login") && method == "POST" {
+            if ProcessInfo.processInfo.arguments.contains("-UITestLoginFails") {
+                return error(status: 401, body: "{\"error\":\"invalid credentials\"}", url: url)
+            }
             return json([
                 "status": "ok",
                 "token": "ui-test-jwt-token",
@@ -152,6 +155,12 @@ final class UITestMockURLProtocol: URLProtocol {
 
     private static func raw(_ data: Data, url: URL) -> (Data, HTTPURLResponse) {
         let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+        return (data, resp)
+    }
+
+    private static func error(status: Int, body: String, url: URL) -> (Data, HTTPURLResponse) {
+        let data = Data(body.utf8)
+        let resp = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
         return (data, resp)
     }
 }

@@ -70,7 +70,11 @@ final class Synapse_ChatUITests: XCTestCase {
 
     @MainActor
     func testLoginError() throws {
-        let app = launchApp(authenticated: false)
+        // Launch with the `-UITestLoginFails` flag so the mock returns
+        // 401 for POST /login — this exercises the error path.
+        let app = XCUIApplication()
+        app.launchArguments += ["-UITestMockMode", "-UITestLoginFails"]
+        app.launch()
 
         let emailField = app.textFields["login.email"]
         let passwordField = app.secureTextFields["login.password"]
@@ -78,27 +82,21 @@ final class Synapse_ChatUITests: XCTestCase {
 
         XCTAssertTrue(emailField.waitForExistence(timeout: 5))
 
-        // The mock always returns 200 for /login, so to simulate a
-        // failure we type credentials and then verify the login button
-        // is tappable. A full error-path test would require a separate
-        // launch argument for "mock login failure" mode — left as a
-        // future enhancement. For now we verify the error label slot
-        // exists in the accessibility tree (it may not be visible until
-        // an error occurs).
         emailField.tap()
         emailField.typeText("wrong@example.com")
 
         passwordField.tap()
         passwordField.typeText("wrong-password")
 
-        XCTAssertTrue(loginButton.exists)
         loginButton.tap()
 
-        // The mock returns success, so we should transition to chat.
-        // If we wanted to assert a failure instead, we would need a
-        // `-UITestLoginFails` launch argument.
-        let chatInput = app.textFields["chat.input"]
-        XCTAssertTrue(chatInput.waitForExistence(timeout: 10))
+        // The AuthManager surfaces the error via `auth.error`, which
+        // LoginView renders in a Text tagged `login.error`.
+        let errorLabel = app.staticTexts["login.error"]
+        XCTAssertTrue(errorLabel.waitForExistence(timeout: 10))
+
+        // The app should still be on the login screen.
+        XCTAssertFalse(app.textFields["chat.input"].exists)
     }
 
     // MARK: - Chat flow
@@ -119,10 +117,13 @@ final class Synapse_ChatUITests: XCTestCase {
             sendButton.tap()
         }
 
-        // The mock /chat/send echoes the content back. Wait for the
-        // message bubble to appear in the list.
+        // The mock /chat/send echoes the content back. Wait for at
+        // least one message bubble to appear in the list. We search
+        // descendants of any type because SwiftUI may expose the
+        // MessageBubbleView container as `.otherElements` or as a
+        // composite element.
         let messagePredicate = NSPredicate(format: "identifier BEGINSWITH 'chat.message.'")
-        let messages = app.otherElements.matching(messagePredicate)
+        let messages = app.descendants(matching: .any).matching(messagePredicate)
         XCTAssertTrue(messages.firstMatch.waitForExistence(timeout: 10))
     }
 
