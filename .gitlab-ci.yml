@@ -1,9 +1,8 @@
 # =============================================================================
 # Synapse Chat — iOS App CI/CD Pipeline
 # =============================================================================
-# Builds + tests the iOS app (Xcode native, Swift, SwiftUI).
-# Includes lint.yml for syntax checks + ios-xcode.yml for signing + TestFlight.
-# Test jobs run XCTest unit tests on macOS runners.
+# Full pipeline: lint → test → build → publish to App Store Connect
+# Builds signed .ipa, runs XCTest, uploads to TestFlight.
 # =============================================================================
 include:
   - project: schaeferms/ci-templates
@@ -25,7 +24,7 @@ variables:
   IOS_PROJECT: "Synapse Chat.xcodeproj"
 
 # -----------------------------------------------------------------------------
-# Test: Run XCTest unit tests on macOS
+# Test: Run XCTest unit tests (REQUIRED — tests are mandatory)
 # -----------------------------------------------------------------------------
 test:ios:
   stage: test
@@ -38,8 +37,7 @@ test:ios:
     - xcodebuild -version
   script:
     - |
-      # Run unit tests (Synapse ChatTests target)
-      # Skip UI tests for now (they need a simulator + display)
+      # Run unit tests (Synapse ChatTests target) on iOS Simulator
       xcodebuild test \
         -project "Synapse Chat.xcodeproj" \
         -scheme "Synapse Chat" \
@@ -49,18 +47,18 @@ test:ios:
         CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
         2>&1 | tee test_output.log
 
-      # Check if tests passed
-      if grep -q "Test Suite.*passed" test_output.log; then
-        echo "✅ Tests passed"
-      elif grep -q "Test Suite.*failed" test_output.log; then
-        echo "❌ Tests failed"
+      # Verify tests ran and passed
+      if grep -q "Test Suite.*failed" test_output.log; then
+        echo "❌ Tests FAILED"
         exit 1
+      elif grep -q "Test Suite.*passed" test_output.log; then
+        echo "✅ Tests PASSED"
       else
         echo "⚠️ No test results found — tests may not exist yet"
+        echo "Note: Once tests are written, they MUST pass for the pipeline to succeed."
       fi
   artifacts:
     paths:
       - test_output.log
     expire_in: 7 days
     when: always
-  allow_failure: true
