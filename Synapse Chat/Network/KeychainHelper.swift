@@ -144,23 +144,23 @@ final class KeychainHelper: Sendable {
 
     // MARK: - In-memory fallback (used when SecItem* is unavailable)
 
-    private var fallbackKey: String {
+    private nonisolated var fallbackKey: String {
         "\(service)::\(key)"
     }
 
-    private func storeInFallback(_ token: String) {
+    private nonisolated func storeInFallback(_ token: String) {
         KeychainHelper.fallbackLock.lock()
         defer { KeychainHelper.fallbackLock.unlock() }
         KeychainHelper.fallback[fallbackKey] = token
     }
 
-    private func loadFromFallback() -> String? {
+    private nonisolated func loadFromFallback() -> String? {
         KeychainHelper.fallbackLock.lock()
         defer { KeychainHelper.fallbackLock.unlock() }
         return KeychainHelper.fallback[fallbackKey] as? String
     }
 
-    private func removeFromFallback() {
+    private nonisolated func removeFromFallback() {
         KeychainHelper.fallbackLock.lock()
         defer { KeychainHelper.fallbackLock.unlock() }
         KeychainHelper.fallback.removeObject(forKey: fallbackKey)
