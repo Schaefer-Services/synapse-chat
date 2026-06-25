@@ -119,7 +119,9 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
         }
+        #if os(iOS)
         .navigationViewStyle(.stack)
+        #endif
     }
 
     // MARK: - Helpers

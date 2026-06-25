@@ -47,7 +47,9 @@ struct ChatView: View {
             }
             .background(Color.appBackground)
         }
+        #if os(iOS)
         .navigationViewStyle(.stack)
+        #endif
         .task {
             await viewModel.loadHistory()
             viewModel.startPolling()
