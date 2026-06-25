@@ -56,6 +56,12 @@ struct StatusLEDView: View {
         }
     }
 
+    /// Direct initializer with explicit state.
+    init(state: StatusLEDState, size: CGFloat = 10) {
+        self.state = state
+        self.size = size
+    }
+
     /// Convenience initializer that derives the LED state from a shared
     /// ChatStatus value (whose `status` field is one of "online" / "idle" /
     /// "offline").

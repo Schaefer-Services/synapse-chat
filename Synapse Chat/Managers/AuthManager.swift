@@ -52,9 +52,6 @@ class AuthManager: ObservableObject {
         self.api = api
         self.keychain = keychain
         self.defaults = defaults
-        // Eagerly load any cached profile so the UI has something to
-        // show before `restoreSession()` finishes its network call.
-        self.currentUser = Self.loadCachedUserInfo(from: defaults)
     }
 
     // MARK: - Login
@@ -162,7 +159,7 @@ class AuthManager: ObservableObject {
         error = nil
     }
 
-    private static func loadCachedUserInfo(from defaults: UserDefaults) -> UserInfo? {
+    nonisolated private static func loadCachedUserInfo(from defaults: UserDefaults) -> UserInfo? {
         guard let data = defaults.data(forKey: userInfoKey) else {
             return nil
         }

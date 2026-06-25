@@ -47,9 +47,11 @@ final class PushManager: NSObject, ObservableObject {
         self.api = api
         self.notificationCenter = notificationCenter
         super.init()
-        // Wire ourselves as the delegate so foreground presentation and
-        // tap handling can be customised.
-        self.notificationCenter.delegate = self
+        // Wire ourselves as the delegate on the MainActor since
+        // UNUserNotificationCenterDelegate is @MainActor-isolated.
+        Task { @MainActor in
+            self.notificationCenter.delegate = self
+        }
     }
 
     // MARK: - Permission
