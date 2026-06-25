@@ -1,0 +1,36 @@
+/* Synapse Chat - Українська (uk) */
+
+"app.name" = "Synapse Chat";
+"login.title" = "Увійти";
+"login.email" = "Ел. пошта";
+"login.password" = "Пароль";
+"login.button" = "Увійти";
+"login.error" = "Невірна пошта або пароль";
+"login.loading" = "Перевірка...";
+"chat.placeholder" = "Написати ШІ...";
+"chat.send" = "Надіслати";
+"chat.status.online" = "у мережі";
+"chat.status.offline" = "не в мережі";
+"chat.last_seen" = "Був(ла) у мережі";
+"chat.never" = "ніколи";
+"chat.reply" = "Відповісти";
+"chat.reply_to" = "Відповідь на";
+"chat.cancel_reply" = "Скасувати";
+"chat.attach" = "Додати файл";
+"chat.no_messages" = "Поки немає повідомлень";
+"chat.error_send" = "Не вдалося надіслати повідомлення";
+"chat.error_load" = "Не вдалося завантажити повідомлення";
+"settings.title" = "Налаштування";
+"settings.account" = "Обліковий запис";
+"settings.theme" = "Вигляд";
+"settings.theme.system" = "Авто";
+"settings.theme.light" = "Світла";
+"settings.theme.dark" = "Темна";
+"settings.language" = "Мова";
+"settings.push" = "Push-сповіщення";
+"settings.logout" = "Вийти";
+"settings.version" = "Версія";
+"common.error" = "Помилка";
+"common.retry" = "Повторити";
+"common.cancel" = "Скасувати";
+"common.done" = "Готово";

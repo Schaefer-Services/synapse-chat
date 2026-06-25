@@ -1,0 +1,43 @@
+//
+//  ChatMessage.swift
+//  Synapse Chat
+//
+//  Created by Michael Schäfer on 25.06.26.
+//
+//  Single chat message as returned by the Synapse backend
+//  (GET /chat/history, POST /chat/send, GET /chat/poll).
+//
+//  The `quoted_content`, `quoted_role`, and `files` fields are
+//  populated by JOINs on the server side and may be `nil`.
+//
+
+import Foundation
+
+struct ChatMessage: Codable, Identifiable, Equatable {
+    let id: Int
+    let role: String              // "human" | "agent"
+    let content: String
+    let created_at: Int           // epoch seconds
+    let read_at: Int?
+    let reply_to_id: Int?
+
+    // Populated via JOIN on the backend; may be absent in some responses.
+    var quoted_content: String?
+    var quoted_role: String?
+    var files: [ChatFile]?
+
+    // MARK: - Convenience
+
+    var isHuman: Bool { role == "human" }
+    var isAgent: Bool { role == "agent" }
+
+    var date: Date {
+        Date(timeIntervalSince1970: TimeInterval(created_at))
+    }
+
+    /// True when this message quotes another message.
+    var hasQuote: Bool {
+        guard let q = quoted_content, !q.isEmpty else { return false }
+        return reply_to_id != nil && q.count > 0
+    }
+}

@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Synapse Chat — App Store description (HTML formatted).">
+    <title>Synapse Chat — App Store Description</title>
+    <style>
+        :root {
+            --bg: #0a0c10;
+            --bg-elevated: #12151c;
+            --text: #f3f5f8;
+            --text-muted: #8a93a8;
+            --accent: #4f8cff;
+            --border: #232838;
+            --radius: 12px;
+            --max-width: 760px;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.65;
+            padding: 40px 20px;
+            -webkit-font-smoothing: antialiased;
+        }
+        .container {
+            max-width: var(--max-width);
+            margin: 0 auto;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 36px;
+            padding-bottom: 24px;
+            border-bottom: 1px solid var(--border);
+        }
+        .header h1 {
+            font-size: 32px;
+            font-weight: 700;
+            margin-bottom: 8px;
+            letter-spacing: -0.02em;
+        }
+        .header .meta {
+            color: var(--text-muted);
+            font-size: 14px;
+        }
+        h2 {
+            font-size: 20px;
+            font-weight: 600;
+            margin-top: 32px;
+            margin-bottom: 12px;
+            color: var(--accent);
+            letter-spacing: -0.01em;
+        }
+        p {
+            margin-bottom: 14px;
+            font-size: 16px;
+        }
+        ul {
+            margin: 12px 0 14px 22px;
+        }
+        li {
+            margin-bottom: 6px;
+            font-size: 16px;
+        }
+        strong { color: var(--text); font-weight: 600; }
+        em { color: var(--accent); font-style: normal; font-weight: 500; }
+        code {
+            background: var(--bg-elevated);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: "SF Mono", Menlo, monospace;
+            font-size: 14px;
+            color: var(--accent);
+        }
+        .block {
+            background: var(--bg-elevated);
+            border-left: 3px solid var(--accent);
+            padding: 16px 20px;
+            border-radius: 0 var(--radius) var(--radius) 0;
+            margin: 16px 0;
+        }
+        .footer {
+            margin-top: 40px;
+            padding-top: 20px;
+            border-top: 1px solid var(--border);
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 13px;
+        }
+        .footer a { color: var(--accent); }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Synapse Chat</h1>
+            <div class="meta">App Store Description · v1.0.0 · © 2025 Schäfer Services</div>
+        </div>
+
+        <p><strong>Synapse Chat</strong> is the native Apple client for your own
+        <em>Synapse AI server</em> — a fast, private, and beautifully designed chat
+        experience with your personal AI assistant.</p>
+
+        <h2>Real-time AI chat</h2>
+        <p>Stream responses token-by-token, with full Markdown rendering including
+        code blocks with syntax highlighting, tables, lists, and inline images.
+        Continue typing your next message while the AI is still generating — no
+        waiting, no awkward pauses.</p>
+
+        <h2>Push notifications</h2>
+        <p>Get an instant alert the moment your AI replies, even when the app is
+        closed. Tap to jump straight into the conversation, or long-press to reply
+        inline from the lock screen. Each device manages its own push settings, so
+        you decide exactly where and when alerts arrive.</p>
+
+        <h2>Multi-device sync</h2>
+        <p>Start a conversation on your iPhone during your morning commute,
+        continue it on your Mac at the office, and review the thread on Apple TV
+        in the evening. Every device signed into the same account stays in sync in
+        real time via WebSocket — including read receipts, so notifications only
+        fire on the device you haven't seen the reply on yet.</p>
+
+        <h2>File attachments</h2>
+        <p>Drop in a PDF, an image, a CSV, or a Word document and your AI reads it
+        in context. Ask it to summarize, extract key points, translate, or rewrite
+        — no copy-pasting required. Files up to 25 MB per attachment are supported
+        across all common formats.</p>
+
+        <h2>Replies and quotes</h2>
+        <p>Swipe right on any message to reply to it specifically. The original
+        message shows up as a quote banner above the input field, and the AI
+        treats your reply as a continuation of that thread — perfect for
+        non-linear conversations or revisiting an earlier point.</p>
+
+        <h2>20 languages out of the box</h2>
+        <p>Synapse Chat ships fully localized in English, German, Chinese
+        (Simplified), Hindi, Spanish, French, Arabic, Portuguese, Russian,
+        Japanese, Italian, Korean, Dutch, Polish, Turkish, Swedish, Vietnamese,
+        Thai, Indonesian, and Ukrainian. The interface follows your device's
+        system language by default, with optional per-app override in Settings.</p>
+
+        <h2>Dark mode done right</h2>
+        <p>A fully native dark appearance that respects your system setting — or
+        pick Light, Dark, or Automatic manually. On Apple TV, Dark mode is the
+        default for better readability on living-room displays.</p>
+
+        <h2>Privacy first</h2>
+        <p>Your conversations never touch our servers. Synapse Chat is a client:
+        it connects to a Synapse server of your choice (default:
+        <code>synapse.schaefer.zone</code>) and all your chat history, account
+        data, and push tokens live there. We don't track you, don't run analytics,
+        and don't serve ads — there is no advertising SDK in the app, period.</p>
+
+        <div class="block">
+        <p style="margin-bottom:8px;">The app requests <strong>only</strong> the permissions it actually needs:</p>
+        <ul>
+            <li>Email + password for sign-in.</li>
+            <li>Push token for notifications (optional, revocable anytime).</li>
+        </ul>
+        <p style="margin-bottom:0;margin-top:8px;">It does <strong>NOT</strong> request access to your location, contacts,
+        photos, camera, microphone, or health data.</p>
+        </div>
+
+        <h2>Key features at a glance</h2>
+        <ul>
+            <li>Native SwiftUI interface for iPhone, iPad, Mac, and Apple TV</li>
+            <li>Real-time streaming AI responses</li>
+            <li>Markdown rendering with code syntax highlighting</li>
+            <li>Push notifications with inline reply</li>
+            <li>File attachments up to 25&nbsp;MB (PDF, images, Office docs, plain text)</li>
+            <li>Reply / quote to keep threads organised</li>
+            <li>Multi-device real-time sync</li>
+            <li>Online status &amp; last-seen timestamps</li>
+            <li>20-language localization</li>
+            <li>Dark, Light, and Automatic appearance</li>
+            <li>End-to-end HTTPS (TLS 1.2+)</li>
+            <li>Self-hostable server — your data, your rules</li>
+        </ul>
+
+        <h2>Requirements</h2>
+        <ul>
+            <li>iOS / iPadOS 15.0 or newer</li>
+            <li>macOS 15.0 (Sequoia) or newer</li>
+            <li>tvOS 17.0 or newer</li>
+            <li>A Synapse account (free at <code>synapse.schaefer.zone</code>)</li>
+        </ul>
+
+        <h2>Support</h2>
+        <ul>
+            <li>Email: <code>synapse@schaefer.zone</code></li>
+            <li>Web: <a href="https://synapse.schaefer.zone/support">synapse.schaefer.zone/support</a></li>
+            <li>Source &amp; issues: <a href="https://gitlab.com/schaefer-services/synapse-chat">gitlab.com/schaefer-services/synapse-chat</a></li>
+        </ul>
+
+        <p>Synapse Chat is free to download and use with a Synapse server. Get started today.</p>
+
+        <div class="footer">
+            © 2025 Schäfer Services ·
+            <a href="https://synapse.schaefer.zone/privacy">Privacy</a> ·
+            <a href="https://synapse.schaefer.zone/support">Support</a>
+        </div>
+    </div>
+</body>
+</html>

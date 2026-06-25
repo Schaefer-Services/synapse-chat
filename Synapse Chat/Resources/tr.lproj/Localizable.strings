@@ -1,0 +1,36 @@
+/* Synapse Chat - Türkçe (tr) */
+
+"app.name" = "Synapse Chat";
+"login.title" = "Giriş yap";
+"login.email" = "E-posta";
+"login.password" = "Şifre";
+"login.button" = "Giriş yap";
+"login.error" = "Geçersiz e-posta veya şifre";
+"login.loading" = "Doğrulanıyor...";
+"chat.placeholder" = "AI'ya mesaj gönder...";
+"chat.send" = "Gönder";
+"chat.status.online" = "çevrimiçi";
+"chat.status.offline" = "çevrimdışı";
+"chat.last_seen" = "Son görülme";
+"chat.never" = "asla";
+"chat.reply" = "Yanıtla";
+"chat.reply_to" = "Yanıtlanıyor";
+"chat.cancel_reply" = "İptal";
+"chat.attach" = "Dosya ekle";
+"chat.no_messages" = "Henüz mesaj yok";
+"chat.error_send" = "Mesaj gönderilemedi";
+"chat.error_load" = "Mesajlar yüklenemedi";
+"settings.title" = "Ayarlar";
+"settings.account" = "Hesap";
+"settings.theme" = "Görünüm";
+"settings.theme.system" = "Otomatik";
+"settings.theme.light" = "Açık";
+"settings.theme.dark" = "Koyu";
+"settings.language" = "Dil";
+"settings.push" = "Anlık Bildirimler";
+"settings.logout" = "Çıkış yap";
+"settings.version" = "Sürüm";
+"common.error" = "Hata";
+"common.retry" = "Tekrar dene";
+"common.cancel" = "İptal";
+"common.done" = "Tamam";

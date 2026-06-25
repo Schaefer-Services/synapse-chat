@@ -1,0 +1,36 @@
+/* Synapse Chat - Bahasa Indonesia (id) */
+
+"app.name" = "Synapse Chat";
+"login.title" = "Masuk";
+"login.email" = "Email";
+"login.password" = "Kata Sandi";
+"login.button" = "Masuk";
+"login.error" = "Email atau kata sandi tidak valid";
+"login.loading" = "Memverifikasi...";
+"chat.placeholder" = "Kirim pesan ke AI...";
+"chat.send" = "Kirim";
+"chat.status.online" = "online";
+"chat.status.offline" = "offline";
+"chat.last_seen" = "Terakhir terlihat";
+"chat.never" = "tidak pernah";
+"chat.reply" = "Balas";
+"chat.reply_to" = "Membalas ke";
+"chat.cancel_reply" = "Batal";
+"chat.attach" = "Lampirkan file";
+"chat.no_messages" = "Belum ada pesan";
+"chat.error_send" = "Gagal mengirim pesan";
+"chat.error_load" = "Gagal memuat pesan";
+"settings.title" = "Pengaturan";
+"settings.account" = "Akun";
+"settings.theme" = "Tampilan";
+"settings.theme.system" = "Otomatis";
+"settings.theme.light" = "Terang";
+"settings.theme.dark" = "Gelap";
+"settings.language" = "Bahasa";
+"settings.push" = "Notifikasi Push";
+"settings.logout" = "Keluar";
+"settings.version" = "Versi";
+"common.error" = "Kesalahan";
+"common.retry" = "Coba lagi";
+"common.cancel" = "Batal";
+"common.done" = "Selesai";

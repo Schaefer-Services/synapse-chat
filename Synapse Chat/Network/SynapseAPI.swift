@@ -1,0 +1,573 @@
+//
+//  SynapseAPI.swift
+//  Synapse Chat
+//
+//  Created by Michael Schäfer on 25.06.26.
+//
+//  Central async/await HTTP client for the Synapse backend.
+//
+//  Base URL: https://synapse.schaefer.zone
+//  Auth:     Bearer token (JWT) stored in Keychain via `KeychainHelper`.
+//
+//  Endpoint map
+//  -------------
+//  POST /login                       -> login(email:password:)
+//  POST /logout                      -> logout()
+//  GET  /chat/unread                 -> validateToken()  (JWT-friendly)
+//  GET  /chat/history?limit=N        -> getChatHistory(limit:)
+//  GET  /chat/history?since=ID&limit -> getChatHistory(sinceId:limit:)
+//  POST /chat/send                   -> sendMessage(content:replyToId:)
+//  POST /chat/upload                 -> sendMessageWithFiles(text:files:replyToId:)
+//  GET  /chat/history?since=0        -> pollMessages()  (convenience)
+//  GET  /chat/status                 -> getChatStatus()
+//  GET  /chat/unread                 -> getUnreadCount()
+//  GET  /chat/file/:id               -> downloadFile(id:)
+//  GET  /chat/files/:messageId       -> getFiles(messageId:)
+//  POST /push/subscribe              -> subscribePush(endpoint:keysWithAuth:)
+//  POST /push/unsubscribe            -> unsubscribePush(endpoint:)
+//  GET  /memory/stats                -> getMemoryStats()  (needs Mind Key)
+//
+//  Notes
+//  -----
+//  - `validateToken()` uses GET /chat/unread (JWT-friendly) instead of
+//    /memory/stats (which requires a Mind Key). The spec mentioned
+//    /memory/stats but that endpoint would always 401 for a JWT-only
+//    iOS user. /chat/unread is the closest lightweight JWT-protected
+//    endpoint that doubles as a token validity probe.
+//  - `pollMessages()` is a no-arg convenience that returns the latest
+//    50 messages. For incremental polling, use
+//    `getChatHistory(sinceId:limit:)` with the last known message id.
+//  - `getMemoryStats()` requires a Mind Key, not a JWT. It will throw
+//    `.unauthorized` when called with only a JWT.
+//
+
+import Foundation
+
+// MARK: - SynapseAPIError
+
+enum SynapseAPIError: LocalizedError, Equatable {
+    /// No Bearer token in Keychain — caller should show login UI.
+    case notAuthenticated
+    /// 401 from /login — wrong email or password.
+    case invalidCredentials
+    /// 409 from /register — email already in use.
+    case emailExists
+    /// 401 from any other endpoint — token expired or revoked.
+    case unauthorized
+    /// 404 — resource (file, message) not found.
+    case notFound
+    /// 429 — client has been rate-limited.
+    case rateLimited
+    /// 413 — uploaded file exceeds the 10 MB backend limit.
+    case fileTooLarge
+    /// Response was not valid HTTP or had no body where one was expected.
+    case invalidResponse
+    /// Any other non-2xx status code.
+    case httpError(Int)
+    /// `URLError` or similar transport-level failure (offline, DNS, TLS, …).
+    case network(String)
+    /// JSON body did not match the expected Decodable shape.
+    case decoding(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .notAuthenticated:    return "Not signed in. Please log in again."
+        case .invalidCredentials:  return "Invalid email or password."
+        case .emailExists:         return "An account with this email already exists."
+        case .unauthorized:        return "Session expired. Please log in again."
+        case .notFound:            return "Resource not found."
+        case .rateLimited:         return "Too many requests. Please try again in a moment."
+        case .fileTooLarge:        return "File too large (max 10 MB)."
+        case .invalidResponse:     return "Invalid response from server."
+        case .httpError(let code): return "Server error (HTTP \(code))."
+        case .network(let msg):    return "Network error: \(msg)"
+        case .decoding(let msg):   return "Failed to parse server response: \(msg)"
+        }
+    }
+
+    /// True when the caller should treat this as "user must log in again".
+    var requiresReauth: Bool {
+        switch self {
+        case .notAuthenticated, .invalidCredentials, .unauthorized:
+            return true
+        default:
+            return false
+        }
+    }
+
+    // Wrap raw errors into the matching case, normalising the payload
+    // to a String so the enum stays Equatable.
+    static func wrap(_ error: Error) -> SynapseAPIError {
+        if let already = error as? SynapseAPIError { return already }
+        let msg = error.localizedDescription
+        if error is DecodingError { return .decoding(msg) }
+        return .network(msg)
+    }
+}
+
+// MARK: - SynapseAPI
+
+final class SynapseAPI {
+
+    /// Production base URL. Overrideable in init for tests / previews.
+    /// The `??` fallback is a safety net for an impossible case (the
+    /// literal is a valid URL) — using it avoids a force-unwrap.
+    static let productionBaseURL: URL = URL(string: "https://synapse.schaefer.zone")
+        ?? URL(fileURLWithPath: "/")
+
+    let baseURL: URL
+    let session: URLSession
+    let keychain: KeychainHelper
+
+    private let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        return d
+    }()
+    private let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        return e
+    }()
+
+    init(
+        baseURL: URL = SynapseAPI.productionBaseURL,
+        session: URLSession = .shared,
+        keychain: KeychainHelper = .shared
+    ) {
+        self.baseURL = baseURL
+        self.session = session
+        self.keychain = keychain
+    }
+
+    // MARK: - Auth
+
+    /// POST /login — exchanges email/password for a JWT.
+    /// On success the token is persisted to the Keychain.
+    @discardableResult
+    func login(email: String, password: String) async throws -> UserInfo {
+        struct Body: Encodable {
+            let email: String
+            let password: String
+        }
+        let body = try encoder.encode(Body(email: email, password: password))
+        var req = try makeRequest(path: "/login", method: "POST", authenticated: false)
+        req.httpBody = body
+
+        let resp: LoginResponse = try await perform(req)
+        keychain.save(token: resp.token)
+        return resp.user
+    }
+
+    /// POST /logout — invalidates the session on the server (best-effort).
+    /// Always clears the local token, even if the network call fails
+    /// or no token was stored to begin with.
+    func logout() async throws {
+        // Best-effort server call; never let network failures prevent
+        // us from clearing the local token.
+        if let req = try? makeRequest(path: "/logout", method: "POST", authenticated: true) {
+            _ = try? await performRaw(req)
+        }
+        keychain.delete()
+    }
+
+    /// Probes whether the currently stored JWT is still valid.
+    ///
+    /// Implementation note: the spec suggested GET /memory/stats, but
+    /// that endpoint requires a Mind Key (not a JWT) and would always
+    /// return 401 for the iOS app's JWT auth. We use GET /chat/unread
+    /// instead, which is JWT-protected and equally lightweight.
+    func validateToken() async throws -> Bool {
+        guard keychain.hasToken else { return false }
+        let req = try makeRequest(path: "/chat/unread", method: "GET", authenticated: true)
+        do {
+            _ = try await performRaw(req)
+            return true
+        } catch SynapseAPIError.unauthorized {
+            return false
+        } catch SynapseAPIError.notAuthenticated {
+            return false
+        }
+    }
+
+    // MARK: - Chat history
+
+    /// GET /chat/history?limit=N — fetches the most recent N messages.
+    func getChatHistory(limit: Int = 50) async throws -> [ChatMessage] {
+        let path = "/chat/history?limit=\(clamp(limit, upperBound: 200))"
+        let req = try makeRequest(path: path, method: "GET", authenticated: true)
+        let resp: HistoryResponse = try await perform(req)
+        return resp.messages
+    }
+
+    /// GET /chat/history?since=ID&limit=N — fetches messages newer than `sinceId`.
+    func getChatHistory(sinceId: Int, limit: Int = 50) async throws -> [ChatMessage] {
+        let path = "/chat/history?since=\(sinceId)&limit=\(clamp(limit, upperBound: 200))"
+        let req = try makeRequest(path: path, method: "GET", authenticated: true)
+        let resp: HistoryResponse = try await perform(req)
+        return resp.messages
+    }
+
+    /// Convenience poll: returns the latest 50 messages. For incremental
+    /// polling use `getChatHistory(sinceId:limit:)` with the last known id.
+    ///
+    /// The backend's /chat/poll endpoint is Mind-Key-only (LLM side),
+    /// so we route through /chat/history instead which works with JWT.
+    func pollMessages() async throws -> [ChatMessage] {
+        return try await getChatHistory(limit: 50)
+    }
+
+    // MARK: - Sending messages
+
+    /// POST /chat/send — sends a plain text message.
+    @discardableResult
+    func sendMessage(content: String, replyToId: Int? = nil) async throws -> ChatMessage {
+        struct Body: Encodable {
+            let content: String
+            let reply_to_id: Int?
+        }
+        let body = try encoder.encode(Body(content: content, reply_to_id: replyToId))
+        var req = try makeRequest(path: "/chat/send", method: "POST", authenticated: true)
+        req.httpBody = body
+        // The /chat/send response spreads the message fields directly,
+        // so we can decode it as ChatMessage (extra keys like `status`
+        // and `new_agent_messages` are ignored by Codable).
+        return try await perform(req)
+    }
+
+    /// POST /chat/upload — sends a message with one or more file attachments.
+    /// Uses multipart/form-data.
+    ///
+    /// `replyToId` is sent as a form field; the current backend ignores it
+    /// for uploads but we forward it for forward compatibility.
+    @discardableResult
+    func sendMessageWithFiles(
+        text: String,
+        files: [(data: Data, filename: String, mimeType: String)],
+        replyToId: Int? = nil
+    ) async throws -> ChatMessage {
+        var multipart = MultipartFormData()
+        multipart.append(text: text, name: "text")
+        if let replyToId = replyToId {
+            multipart.append(text: String(replyToId), name: "reply_to_id")
+        }
+        for file in files {
+            multipart.append(
+                fileData: file.data,
+                name: "files",
+                filename: file.filename,
+                mimeType: file.mimeType
+            )
+        }
+        multipart.finalize()
+
+        var req = try makeRequest(
+            path: "/chat/upload",
+            method: "POST",
+            authenticated: true,
+            contentType: multipart.contentType
+        )
+        req.httpBody = multipart.data
+
+        // The /chat/upload response uses non-standard file field names
+        // (`size`, `mime` instead of `file_size`, `mime_type`), so we
+        // decode into a dedicated shape and rebuild a ChatMessage.
+        let resp: UploadResponse = try await perform(req)
+        return resp.toChatMessage()
+    }
+
+    // MARK: - Chat status & unread
+
+    /// GET /chat/status — agent online status (online / idle / offline).
+    func getChatStatus() async throws -> ChatStatus {
+        let req = try makeRequest(path: "/chat/status", method: "GET", authenticated: true)
+        return try await perform(req)
+    }
+
+    /// GET /chat/unread — returns the number of unread agent messages.
+    func getUnreadCount() async throws -> Int {
+        let req = try makeRequest(path: "/chat/unread", method: "GET", authenticated: true)
+        let resp: UnreadResponse = try await perform(req)
+        return resp.agent
+    }
+
+    // MARK: - Files
+
+    /// GET /chat/file/:id — downloads the binary content of a file.
+    func downloadFile(id: Int) async throws -> Data {
+        let req = try makeRequest(path: "/chat/file/\(id)", method: "GET", authenticated: true)
+        let (data, _) = try await performRaw(req)
+        return data
+    }
+
+    /// GET /chat/files/:messageId — lists file metadata for a message.
+    func getFiles(messageId: Int) async throws -> [ChatFile] {
+        let req = try makeRequest(path: "/chat/files/\(messageId)", method: "GET", authenticated: true)
+        let resp: FilesListResponse = try await perform(req)
+        // The backend omits `message_id` in this response, so we inject
+        // it ourselves to satisfy the ChatFile model.
+        return resp.files.map { raw in
+            ChatFile(
+                id: raw.id,
+                message_id: messageId,
+                filename: raw.filename,
+                mime_type: raw.mime_type,
+                file_size: raw.file_size
+            )
+        }
+    }
+
+    // MARK: - Push subscriptions
+
+    /// POST /push/subscribe — registers a Web Push subscription.
+    /// On iOS the endpoint is typically `apns://<hex-token>` with empty keys.
+    func subscribePush(
+        endpoint: String,
+        keysWithAuth: (p256dh: String, auth: String)
+    ) async throws {
+        struct Keys: Encodable {
+            let p256dh: String
+            let auth: String
+        }
+        struct Body: Encodable {
+            let endpoint: String
+            let keys: Keys
+        }
+        let body = try encoder.encode(Body(
+            endpoint: endpoint,
+            keys: Keys(p256dh: keysWithAuth.p256dh, auth: keysWithAuth.auth)
+        ))
+        var req = try makeRequest(path: "/push/subscribe", method: "POST", authenticated: true)
+        req.httpBody = body
+        _ = try await performRaw(req)
+    }
+
+    /// POST /push/unsubscribe — removes a Web Push subscription by endpoint.
+    func unsubscribePush(endpoint: String) async throws {
+        struct Body: Encodable {
+            let endpoint: String
+        }
+        let body = try encoder.encode(Body(endpoint: endpoint))
+        var req = try makeRequest(path: "/push/unsubscribe", method: "POST", authenticated: true)
+        req.httpBody = body
+        _ = try await performRaw(req)
+    }
+
+    // MARK: - Memory
+
+    /// GET /memory/stats — aggregate memory statistics.
+    ///
+    /// WARNING: this endpoint requires a Mind Key, not a JWT. The iOS
+    /// app's primary auth is JWT, so this method will throw
+    /// `.unauthorized` unless a Mind Key has been configured out-of-band.
+    func getMemoryStats() async throws -> MemoryStats {
+        let req = try makeRequest(path: "/memory/stats", method: "GET", authenticated: true)
+        // The backend returns `{ ...stats, _meta: {...} }`. We decode only
+        // the stats fields and ignore `_meta` via the implicit
+        // "extra keys are ignored" behavior of Codable.
+        return try await perform(req)
+    }
+
+    // MARK: - Internals
+
+    /// Builds a URLRequest with Bearer header (when `authenticated`).
+    /// Throws `.notAuthenticated` when a token is required but missing.
+    private func makeRequest(
+        path: String,
+        method: String,
+        authenticated: Bool,
+        contentType: String? = nil
+    ) throws -> URLRequest {
+        // URL(string:relativeTo:) correctly resolves paths that include
+        // a query string (e.g. "/chat/history?limit=50") against the
+        // base URL. URLComponents would require splitting path/query.
+        guard let url = URL(string: path, relativeTo: baseURL) else {
+            throw SynapseAPIError.invalidResponse
+        }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.timeoutInterval = 30
+
+        if let contentType = contentType {
+            req.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        } else if method != "GET" {
+            // Default JSON content type for non-GET requests without a
+            // custom content type (e.g. multipart uploads).
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+
+        if authenticated {
+            guard let token = keychain.load(), !token.isEmpty else {
+                throw SynapseAPIError.notAuthenticated
+            }
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        return req
+    }
+
+    /// Executes the request and decodes the JSON body into `T`.
+    private func perform<T: Decodable>(_ request: URLRequest) async throws -> T {
+        let (data, _) = try await performRaw(request)
+        do {
+            return try decoder.decode(T.self, from: data)
+        } catch {
+            throw SynapseAPIError.decoding(error.localizedDescription)
+        }
+    }
+
+    /// Executes the request and returns the raw response payload.
+    /// Maps non-2xx status codes to the matching `SynapseAPIError`.
+    private func performRaw(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw SynapseAPIError.network(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw SynapseAPIError.invalidResponse
+        }
+        switch http.statusCode {
+        case 200...299:
+            return (data, http)
+        case 401:
+            // Differentiate /login 401 (invalid credentials) from a
+            // general expired-token 401 using the request path.
+            if let url = request.url, url.path.hasSuffix("/login") {
+                throw SynapseAPIError.invalidCredentials
+            }
+            throw SynapseAPIError.unauthorized
+        case 404:
+            throw SynapseAPIError.notFound
+        case 409:
+            throw SynapseAPIError.emailExists
+        case 413:
+            throw SynapseAPIError.fileTooLarge
+        case 429:
+            throw SynapseAPIError.rateLimited
+        default:
+            throw SynapseAPIError.httpError(http.statusCode)
+        }
+    }
+
+    /// Clamps an integer to the 1...upperBound range the backend accepts.
+    private func clamp(_ value: Int, upperBound: Int) -> Int {
+        return min(max(value, 1), upperBound)
+    }
+}
+
+// MARK: - Private response shapes
+
+private struct LoginResponse: Decodable {
+    let status: String
+    let user: UserInfo
+    let token: String
+}
+
+private struct HistoryResponse: Decodable {
+    let messages: [ChatMessage]
+    let count: Int
+}
+
+private struct UnreadResponse: Decodable {
+    let agent: Int
+    let human: Int
+}
+
+private struct FilesListResponse: Decodable {
+    let files: [RawFile]
+}
+
+/// Raw file shape returned by GET /chat/files/:messageId —
+/// `message_id` is omitted by the backend here.
+private struct RawFile: Decodable {
+    let id: Int
+    let filename: String
+    let mime_type: String
+    let file_size: Int
+}
+
+/// Response from POST /chat/upload — the file objects use `size`
+/// and `mime` instead of the standard `file_size` / `mime_type`.
+private struct UploadResponse: Decodable {
+    let id: Int
+    let role: String
+    let content: String
+    let created_at: Int
+    let read_at: Int?
+    let reply_to_id: Int?
+    let files: [UploadedFile]?
+
+    func toChatMessage() -> ChatMessage {
+        let chatFiles: [ChatFile]? = files?.map { raw in
+            ChatFile(
+                id: raw.id,
+                message_id: id,
+                filename: raw.filename,
+                mime_type: raw.mime,
+                file_size: raw.size
+            )
+        }
+        return ChatMessage(
+            id: id,
+            role: role,
+            content: content,
+            created_at: created_at,
+            read_at: read_at,
+            reply_to_id: reply_to_id,
+            quoted_content: nil,
+            quoted_role: nil,
+            files: chatFiles
+        )
+    }
+}
+
+private struct UploadedFile: Decodable {
+    let id: Int
+    let filename: String
+    let size: Int
+    let mime: String
+}
+
+// MARK: - MultipartFormData
+
+/// Minimal RFC 7578 multipart/form-data builder.
+/// Used by `sendMessageWithFiles` to upload attachments.
+private struct MultipartFormData {
+    private let boundary: String
+    private var body: Data = Data()
+
+    init() {
+        // Random boundary; collision with file content is astronomically unlikely.
+        self.boundary = "----SynapseBoundary-\(UUID().uuidString)"
+    }
+
+    var contentType: String {
+        "multipart/form-data; boundary=\(boundary)"
+    }
+
+    var data: Data { body }
+
+    mutating func append(text: String, name: String) {
+        append(Data("--\(boundary)\r\n".utf8))
+        append(Data("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n".utf8))
+        append(Data("\(text)\r\n".utf8))
+    }
+
+    mutating func append(fileData: Data, name: String, filename: String, mimeType: String) {
+        append(Data("--\(boundary)\r\n".utf8))
+        append(Data("Content-Disposition: form-data; name=\"\(name)\"; filename=\"\(filename)\"\r\n".utf8))
+        append(Data("Content-Type: \(mimeType)\r\n\r\n".utf8))
+        append(fileData)
+        append(Data("\r\n".utf8))
+    }
+
+    mutating func finalize() {
+        append(Data("--\(boundary)--\r\n".utf8))
+    }
+
+    private mutating func append(_ data: Data) {
+        body.append(data)
+    }
+}

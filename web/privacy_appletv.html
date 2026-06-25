@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="description" content="Datenschutzerklärung für Synapse Chat auf Apple TV. DSGVO-konforme Informationen zur Datenverarbeitung.">
+    <meta name="theme-color" content="#0a0c10">
+    <title>Datenschutz (Apple TV) &mdash; Synapse Chat</title>
+    <link rel="icon" type="image/svg+xml" href="synapse-logo.svg">
+    <style>
+        :root {
+            --bg: #0a0c10;
+            --bg-elevated: #12151c;
+            --bg-card: #181c25;
+            --border: #232838;
+            --text: #f3f5f8;
+            --text-muted: #8a93a8;
+            --accent: #4f8cff;
+            --success: #34d399;
+            --danger: #f87171;
+            --radius: 14px;
+            --max-width: 920px;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html { -webkit-text-size-adjust: 100%; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.7;
+            min-height: 100vh;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            display: flex;
+            flex-direction: column;
+        }
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(50% 40% at 50% 0%, rgba(79, 140, 255, 0.10) 0%, transparent 70%);
+            pointer-events: none;
+            z-index: 0;
+        }
+        header {
+            padding: 22px 0;
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 0;
+            background: rgba(10, 12, 16, 0.85);
+            backdrop-filter: saturate(180%) blur(20px);
+            -webkit-backdrop-filter: saturate(180%) blur(20px);
+            z-index: 100;
+        }
+        .container {
+            max-width: var(--max-width);
+            margin: 0 auto;
+            padding: 0 28px;
+            width: 100%;
+            position: relative;
+            z-index: 1;
+        }
+        .nav {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+        }
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            text-decoration: none;
+            color: var(--text);
+            font-weight: 600;
+            font-size: 20px;
+        }
+        .brand-logo {
+            width: 36px;
+            height: 36px;
+            border-radius: 8px;
+        }
+        .platform-tag {
+            background: rgba(79, 140, 255, 0.15);
+            color: var(--accent);
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 500;
+            border: 1px solid rgba(79, 140, 255, 0.3);
+        }
+        main {
+            flex: 1 1 auto;
+            padding: 60px 0 90px;
+        }
+        h1 {
+            font-size: clamp(32px, 5vw, 42px);
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            margin-bottom: 10px;
+        }
+        .lead {
+            color: var(--text-muted);
+            font-size: 19px;
+            margin-bottom: 44px;
+        }
+        h2 {
+            font-size: 26px;
+            font-weight: 600;
+            margin-top: 44px;
+            margin-bottom: 14px;
+            letter-spacing: -0.01em;
+        }
+        h3 {
+            font-size: 19px;
+            font-weight: 600;
+            margin-top: 24px;
+            margin-bottom: 8px;
+        }
+        p { margin-bottom: 14px; }
+        ul { margin: 0 0 14px 28px; }
+        li { margin-bottom: 8px; }
+        a { color: var(--accent); }
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 24px 28px;
+            margin: 16px 0;
+        }
+        .card.success { border-color: rgba(52, 211, 153, 0.3); background: rgba(52, 211, 153, 0.06); }
+        .card.danger { border-color: rgba(248, 113, 113, 0.3); background: rgba(248, 113, 113, 0.06); }
+        .card.success h3 { color: var(--success); margin-top: 0; }
+        .card.danger h3 { color: var(--danger); margin-top: 0; }
+        .card h3 { margin-top: 0; }
+        .contact {
+            margin-top: 40px;
+            padding: 28px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+        }
+        .contact a {
+            color: var(--accent);
+            text-decoration: none;
+            font-weight: 500;
+        }
+        .updated {
+            color: var(--text-muted);
+            font-size: 15px;
+            margin-top: 44px;
+            padding-top: 22px;
+            border-top: 1px solid var(--border);
+        }
+        .tv-note {
+            background: rgba(79, 140, 255, 0.08);
+            border-left: 4px solid var(--accent);
+            padding: 18px 22px;
+            border-radius: 0 var(--radius) var(--radius) 0;
+            margin: 24px 0;
+            font-size: 17px;
+        }
+        footer {
+            border-top: 1px solid var(--border);
+            padding: 30px 0;
+            margin-top: auto;
+        }
+        .footer-content {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 16px;
+            align-items: center;
+            color: var(--text-muted);
+            font-size: 15px;
+        }
+        .footer-links { display: flex; gap: 22px; flex-wrap: wrap; }
+        .footer-links a { color: var(--text-muted); text-decoration: none; }
+        .footer-links a:hover { color: var(--text); }
+
+        @media (max-width: 700px) {
+            .container { padding: 0 18px; }
+            main { padding: 40px 0 60px; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="container">
+            <nav class="nav">
+                <a href="index.html" class="brand">
+                    <img src="synapse-logo.svg" alt="Synapse Logo" class="brand-logo">
+                    <span>Synapse Chat</span>
+                    <span class="platform-tag">Apple TV</span>
+                </a>
+            </nav>
+        </div>
+    </header>
+
+    <main>
+        <div class="container">
+            <h1>Datenschutzerkl&auml;rung</h1>
+            <p class="lead">Plattform: Apple TV (tvOS) &middot; G&uuml;ltig ab: 25. Juni 2025 &middot; Verantwortlich: Sch&auml;fer Services</p>
+
+            <div class="tv-note">
+                Diese Datenschutzerkl&auml;rung gilt spezifisch f&uuml;r die Nutzung von <strong>Synapse Chat auf Apple TV</strong>.
+                Die Apple TV-Version ist f&uuml;r die gro&szlig;e Bildschirmanzeige optimiert und nutzt dieselbe
+                Server-Infrastruktur wie die iOS-/macOS-Version. F&uuml;r mobile Endger&auml;te gilt die
+                <a href="privacy.html">allgemeine Datenschutzerkl&auml;rung</a>.
+            </div>
+
+            <p>
+                Diese Datenschutzerkl&auml;rung erkl&auml;rt, welche Daten die App
+                <strong>&bdquo;Synapse Chat f&uuml;r Apple TV&ldquo;</strong> (im Folgenden &bdquo;die App&ldquo;)
+                auf Ihrem Apple TV-Ger&auml;t verarbeitet. Die App ist ein Client f&uuml;r den eigenst&auml;ndigen
+                Server &bdquo;Synapse&ldquo;, der unter <a href="https://synapse.schaefer.zone">synapse.schaefer.zone</a>
+                betrieben wird.
+            </p>
+
+            <h2>1. Verantwortlicher</h2>
+            <p>
+                Sch&auml;fer Services<br>
+                Michael Sch&auml;fer<br>
+                E-Mail: <a href="mailto:synapse@schaefer.zone">synapse@schaefer.zone</a>
+            </p>
+
+            <h2>2. Welche Daten die Apple TV-App sammelt</h2>
+
+            <div class="card">
+                <h3>2.1 Account-Daten</h3>
+                <ul>
+                    <li><strong>E-Mail-Adresse</strong> &mdash; Login-Identifier.</li>
+                    <li><strong>Passwort</strong> &mdash; verschl&uuml;sselt (Hash) ausschlie&szlig;lich auf dem Synapse Server.</li>
+                </ul>
+                <p>
+                    Hinweis: Auf Apple TV erfolgt der Login typischerweise &uuml;ber die Apple TV-Eingabe oder
+                    per AirPlay-gest&uuml;tzter iPhone-Tastatur. Es wird keine Biometrie abgefragt.
+                </p>
+            </div>
+
+            <div class="card">
+                <h3>2.2 Chat-Inhalte</h3>
+                <p>
+                    S&auml;mtliche Chat-Nachrichten und Metadaten werden <strong>ausschlie&szlig;lich auf dem
+                    von Ihnen gew&auml;hlten Synapse Server</strong> gespeichert. Die App puffert Nachrichten
+                    lokal im tvOS-Sandbox-Speicher, um das Scrollen zu erleichtern. Beim Logout wird der Cache geleert.
+                </p>
+            </div>
+
+            <div class="card">
+                <h3>2.3 Push-Token (optional)</h3>
+                <p>
+                    Auf tvOS kann die App &uuml;ber den Apple Push Notification Service (APNs) &uuml;ber neue KI-Antworten
+                    informieren. Das ger&auml;tespezifische Token wird an den Synapse Server &uuml;bertragen und beim
+                    Logout oder Deinstallieren entfernt.
+                </p>
+            </div>
+
+            <div class="card">
+                <h3>2.4 Technische Metadaten</h3>
+                <ul>
+                    <li>Apple TV-Modell und tvOS-Version</li>
+                    <li>App-Version und bevorzugte Anzeigesprache</li>
+                    <li>Zuletzt gesehener Zeitstempel (f&uuml;r Online-Status)</li>
+                </ul>
+            </div>
+
+            <h2>3. Was die Apple TV-App NICHT sammelt</h2>
+
+            <div class="card success">
+                <h3>&checkmark; Keine Standortdaten</h3>
+                <p>Apple TV hat kein GPS, und die App fragt keine standortbezogenen Daten ab.</p>
+            </div>
+
+            <div class="card success">
+                <h3>&checkmark; Keine Kontaktdaten</h3>
+                <p>Kein Zugriff auf Kontakte, da tvOS diese API f&uuml;r Dritt-Apps nicht bereitstellt.</p>
+            </div>
+
+            <div class="card success">
+                <h3>&checkmark; Keine Foto- oder Mediendaten</h3>
+                <p>Die App liest keine Foto-Bibliothek aus und kann keine Medien aufnehmen.</p>
+            </div>
+
+            <div class="card success">
+                <h3>&checkmark; Kein Mikrofon- oder Kamerazugriff</h3>
+                <p>Die App nutzt keine Mikrofon- oder Kamera-API. Spracheingaben erfolgen ausschlie&szlig;lich &uuml;ber die
+                Siri Remote / iOS-Tastatur und werden von tvOS selbst verarbeitet.</p>
+            </div>
+
+            <div class="card success">
+                <h3>&checkmark; Keine Tracking-Daten</h3>
+                <p>Keine Werbe-SDKs, keine Analyse-Tools, kein IDFA.</p>
+            </div>
+
+            <h2>4. Rechtsgrundlagen (Art. 6 DSGVO)</h2>
+            <ul>
+                <li><strong>Art. 6 Abs. 1 lit. b DSGVO</strong> &mdash; Vertragsdurchf&uuml;hrung (Bereitstellung des Chat-Dienstes).</li>
+                <li><strong>Art. 6 Abs. 1 lit. f DSGVO</strong> &mdash; Berechtigte Interessen (Sicherheit, Fehlerbehebung).</li>
+                <li><strong>Art. 6 Abs. 1 lit. a DSGVO</strong> &mdash; Einwilligung f&uuml;r Push-Benachrichtigungen (widerrufbar in tvOS-Einstellungen &rarr; Benachrichtigungen).</li>
+            </ul>
+
+            <h2>5. Weitergabe an Dritte</h2>
+            <p>
+                Eine &Uuml;bermittlung personenbezogener Daten an Dritte erfolgt ausschlie&szlig;lich:
+            </p>
+            <ul>
+                <li>an <strong>Apple Inc.</strong> zur Zustellung von Push-Benachrichtigungen &uuml;ber APNs,</li>
+                <li>sofern gesetzlich vorgeschrieben.</li>
+            </ul>
+            <p>
+                Mit Ausnahme des Push-Tokens (das an Apple in die USA &uuml;bertragen wird und dort durch Standard Contractual Clauses gesch&uuml;tzt ist)
+                findet keine &Uuml;bermittlung in L&auml;nder au&szlig;erhalb der EU/des EWR statt.
+            </p>
+
+            <h2>6. Speicherdauer</h2>
+            <p>
+                Account-Daten und Chat-Inhalte werden so lange gespeichert, bis Sie Ihr Konto l&ouml;schen.
+                Beim Logout aus der Apple TV-App wird der lokale Cache sofort geleert.
+            </p>
+
+            <h2>7. Ihre Rechte</h2>
+            <ul>
+                <li>Auskunft (Art. 15 DSGVO)</li>
+                <li>Berichtigung (Art. 16 DSGVO)</li>
+                <li>L&ouml;schung (Art. 17 DSGVO)</li>
+                <li>Einschr&auml;nkung der Verarbeitung (Art. 18 DSGVO)</li>
+                <li>Daten&uuml;bertragbarkeit (Art. 20 DSGVO)</li>
+                <li>Widerspruch (Art. 21 DSGVO)</li>
+                <li>Widerruf einer erteilten Einwilligung (Art. 7 Abs. 3 DSGVO)</li>
+            </ul>
+            <p>Kontakt: <a href="mailto:synapse@schaefer.zone">synapse@schaefer.zone</a></p>
+
+            <h2>8. Beschwerderecht bei der Aufsichtsbeh&ouml;rde</h2>
+            <p>Sie haben das Recht, sich bei einer Datenschutz-Aufsichtsbeh&ouml;rde &uuml;ber die Verarbeitung zu beschweren.</p>
+
+            <h2>9. Sicherheit</h2>
+            <p>
+                S&auml;mtliche Kommunikation zwischen der Apple TV-App und dem Synapse Server erfolgt &uuml;ber HTTPS (TLS 1.2+).
+                Passw&ouml;rter werden mit bcrypt gehasht.
+            </p>
+
+            <h2>10. &Auml;nderungen dieser Datenschutzerkl&auml;rung</h2>
+            <p>
+                Wir behalten uns vor, diese Datenschutzerkl&auml;rung anzupassen. Die jeweils aktuelle Version ist
+                jederzeit unter <a href="https://synapse.schaefer.zone/privacy_appletv">synapse.schaefer.zone/privacy_appletv</a> abrufbar.
+            </p>
+
+            <div class="contact">
+                <h3>Kontakt</h3>
+                <p>
+                    Sch&auml;fer Services<br>
+                    Michael Sch&auml;fer<br>
+                    E-Mail: <a href="mailto:synapse@schaefer.zone">synapse@schaefer.zone</a><br>
+                    Web: <a href="https://synapse.schaefer.zone">synapse.schaefer.zone</a>
+                </p>
+            </div>
+
+            <p class="updated">Zuletzt aktualisiert: 25. Juni 2025</p>
+        </div>
+    </main>
+
+    <footer>
+        <div class="container">
+            <div class="footer-content">
+                <span>&copy; 2025 Sch&auml;fer Services &middot; Synapse Chat f&uuml;r Apple TV</span>
+                <div class="footer-links">
+                    <a href="index.html">Home</a>
+                    <a href="privacy.html">Privacy (iOS)</a>
+                    <a href="support.html">Support</a>
+                    <a href="https://gitlab.com/schaefer-services/synapse-chat">GitLab</a>
+                </div>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>

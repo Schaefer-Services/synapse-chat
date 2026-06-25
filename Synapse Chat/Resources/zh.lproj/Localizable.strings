@@ -1,0 +1,36 @@
+/* Synapse Chat - 简体中文 (zh) */
+
+"app.name" = "Synapse Chat";
+"login.title" = "登录";
+"login.email" = "电子邮件";
+"login.password" = "密码";
+"login.button" = "登录";
+"login.error" = "邮箱或密码无效";
+"login.loading" = "验证中...";
+"chat.placeholder" = "给AI发消息...";
+"chat.send" = "发送";
+"chat.status.online" = "在线";
+"chat.status.offline" = "离线";
+"chat.last_seen" = "上次在线";
+"chat.never" = "从未";
+"chat.reply" = "回复";
+"chat.reply_to" = "回复";
+"chat.cancel_reply" = "取消";
+"chat.attach" = "添加附件";
+"chat.no_messages" = "暂无消息";
+"chat.error_send" = "发送消息失败";
+"chat.error_load" = "加载消息失败";
+"settings.title" = "设置";
+"settings.account" = "账户";
+"settings.theme" = "外观";
+"settings.theme.system" = "自动";
+"settings.theme.light" = "浅色";
+"settings.theme.dark" = "深色";
+"settings.language" = "语言";
+"settings.push" = "推送通知";
+"settings.logout" = "退出登录";
+"settings.version" = "版本";
+"common.error" = "错误";
+"common.retry" = "重试";
+"common.cancel" = "取消";
+"common.done" = "完成";

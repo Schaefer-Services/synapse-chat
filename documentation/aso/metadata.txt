@@ -1,0 +1,153 @@
+================================================================================
+SYNAPSE CHAT — APP STORE CONNECT METADATA
+Version: 1.0.0
+Last updated: 2025-06-25
+================================================================================
+
+--------------------------------------------------------------------------------
+[1] APP NAME (max 30 characters)
+--------------------------------------------------------------------------------
+Synapse Chat
+
+--------------------------------------------------------------------------------
+[2] SUBTITLE (max 30 characters)
+--------------------------------------------------------------------------------
+Chat with your AI assistant
+
+--------------------------------------------------------------------------------
+[3] PROMOTIONAL TEXT (max 170 characters)
+--------------------------------------------------------------------------------
+Talk to your AI in real time — push alerts when it replies, sync across iPhone, iPad, Mac and Apple TV. 20 languages, dark mode, files & replies included.
+
+--------------------------------------------------------------------------------
+[4] DESCRIPTION (max 4000 characters)
+--------------------------------------------------------------------------------
+Synapse Chat is the native Apple client for your own Synapse AI server — a fast, private, and beautifully designed chat experience with your personal AI assistant.
+
+REAL-TIME AI CHAT
+Stream responses token-by-token, with full Markdown rendering including code blocks with syntax highlighting, tables, lists, and inline images. Continue typing your next message while the AI is still generating — no waiting, no awkward pauses.
+
+PUSH NOTIFICATIONS
+Get an instant alert the moment your AI replies, even when the app is closed. Tap to jump straight into the conversation, or long-press to reply inline from the lock screen. Each device manages its own push settings, so you decide exactly where and when alerts arrive.
+
+MULTI-DEVICE SYNC
+Start a conversation on your iPhone during your morning commute, continue it on your Mac at the office, and review the thread on Apple TV in the evening. Every device signed into the same account stays in sync in real time via WebSocket — including read receipts, so notifications only fire on the device you haven't seen the reply on yet.
+
+FILE ATTACHMENTS
+Drop in a PDF, an image, a CSV, or a Word document and your AI reads it in context. Ask it to summarize, extract key points, translate, or rewrite — no copy-pasting required. Files up to 25 MB per attachment are supported across all common formats.
+
+REPLIES AND QUOTES
+Swipe right on any message to reply to it specifically. The original message shows up as a quote banner above the input field, and the AI treats your reply as a continuation of that thread — perfect for non-linear conversations or revisiting an earlier point.
+
+20 LANGUAGES OUT OF THE BOX
+Synapse Chat ships fully localized in English, German, Chinese (Simplified), Hindi, Spanish, French, Arabic, Portuguese, Russian, Japanese, Italian, Korean, Dutch, Polish, Turkish, Swedish, Vietnamese, Thai, Indonesian, and Ukrainian. The interface follows your device's system language by default, with optional per-app override in Settings.
+
+DARK MODE DONE RIGHT
+A fully native dark appearance that respects your system setting — or pick Light, Dark, or Automatic manually. On Apple TV, Dark mode is the default for better readability on living-room displays.
+
+PRIVACY FIRST
+Your conversations never touch our servers. Synapse Chat is a client: it connects to a Synapse server of your choice (default: synapse.schaefer.zone) and all your chat history, account data, and push tokens live there. We don't track you, don't run analytics, and don't serve ads — there is no advertising SDK in the app, period.
+
+The app requests only the permissions it actually needs:
+  • Email + password for sign-in.
+  • Push token for notifications (optional, revocable anytime).
+It does NOT request access to your location, contacts, photos, camera, microphone, or health data.
+
+KEY FEATURES AT A GLANCE
+  • Native SwiftUI interface for iPhone, iPad, Mac, and Apple TV
+  • Real-time streaming AI responses
+  • Markdown rendering with code syntax highlighting
+  • Push notifications with inline reply
+  • File attachments up to 25 MB (PDF, images, Office docs, plain text)
+  • Reply / quote to keep threads organised
+  • Multi-device real-time sync
+  • Online status & last-seen timestamps
+  • 20-language localization
+  • Dark, Light, and Automatic appearance
+  • End-to-end HTTPS (TLS 1.2+)
+  • Self-hostable server — your data, your rules
+
+REQUIREMENTS
+  • iOS / iPadOS 15.0 or newer
+  • macOS 15.0 (Sequoia) or newer
+  • tvOS 17.0 or newer
+  • A Synapse account (free at synapse.schaefer.zone)
+
+SUPPORT
+  • Email: synapse@schaefer.zone
+  • Web: https://synapse.schaefer.zone/support
+  • Source & issues: https://gitlab.com/schaefer-services/synapse-chat
+
+Synapse Chat is free to download and use with a Synapse server. Get started today.
+
+--------------------------------------------------------------------------------
+[5] KEYWORDS (max 100 characters, comma-separated)
+--------------------------------------------------------------------------------
+AI,chat,assistant,LLM,push,multidevice,markdown,productivity,synapse,private,smart
+
+--------------------------------------------------------------------------------
+[6] WHAT'S NEW (Version 1.0.0)
+--------------------------------------------------------------------------------
+Welcome to Synapse Chat 1.0 — the first public release!
+
+This initial version brings you:
+
+  • Real-time streaming AI chat with full Markdown rendering
+  • Push notifications with inline reply support
+  • Multi-device sync across iPhone, iPad, Mac, and Apple TV
+  • File attachments (PDF, images, documents up to 25 MB)
+  • Reply / quote to specific messages
+  • Online status and last-seen timestamps
+  • 20-language localization
+  • Dark, Light, and Automatic appearance
+  • Apple TV support with optimized 10-foot UI
+  • Privacy-first architecture — no tracking, no ads
+
+We've spent months polishing every interaction. If you enjoy Synapse Chat,
+please leave a rating in the App Store — it really helps.
+
+Questions or feedback? Reach us at synapse@schaefer.zone.
+
+--------------------------------------------------------------------------------
+[7] COPYRIGHT
+--------------------------------------------------------------------------------
+© 2025 Schäfer Services
+
+--------------------------------------------------------------------------------
+[8] SUPPORT URL
+--------------------------------------------------------------------------------
+https://synapse.schaefer.zone/support
+
+--------------------------------------------------------------------------------
+[9] MARKETING URL
+--------------------------------------------------------------------------------
+https://synapse.schaefer.zone
+
+--------------------------------------------------------------------------------
+[10] PRIVACY POLICY URL
+--------------------------------------------------------------------------------
+https://synapse.schaefer.zone/privacy
+
+--------------------------------------------------------------------------------
+[11] APPLE TV PRIVACY POLICY URL
+--------------------------------------------------------------------------------
+https://synapse.schaefer.zone/privacy_appletv
+
+--------------------------------------------------------------------------------
+[12] PRIMARY CATEGORY
+--------------------------------------------------------------------------------
+Productivity
+
+--------------------------------------------------------------------------------
+[13] SECONDARY CATEGORY
+--------------------------------------------------------------------------------
+Developer Tools
+
+--------------------------------------------------------------------------------
+[14] AGE RATING
+--------------------------------------------------------------------------------
+17+ (Unrestricted Web Access: Yes)
+
+================================================================================
+END OF METADATA
+================================================================================

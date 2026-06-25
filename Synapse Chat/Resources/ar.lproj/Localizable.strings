@@ -1,0 +1,36 @@
+/* Synapse Chat - العربية (ar) */
+
+"app.name" = "Synapse Chat";
+"login.title" = "تسجيل الدخول";
+"login.email" = "البريد الإلكتروني";
+"login.password" = "كلمة المرور";
+"login.button" = "تسجيل الدخول";
+"login.error" = "بريد إلكتروني أو كلمة مرور غير صالحة";
+"login.loading" = "جارٍ التحقق...";
+"chat.placeholder" = "أرسل رسالة إلى الذكاء الاصطناعي...";
+"chat.send" = "إرسال";
+"chat.status.online" = "متصل";
+"chat.status.offline" = "غير متصل";
+"chat.last_seen" = "آخر ظهور";
+"chat.never" = "أبداً";
+"chat.reply" = "رد";
+"chat.reply_to" = "الرد على";
+"chat.cancel_reply" = "إلغاء";
+"chat.attach" = "إرفاق ملف";
+"chat.no_messages" = "لا توجد رسائل بعد";
+"chat.error_send" = "فشل إرسال الرسالة";
+"chat.error_load" = "فشل تحميل الرسائل";
+"settings.title" = "الإعدادات";
+"settings.account" = "الحساب";
+"settings.theme" = "المظهر";
+"settings.theme.system" = "تلقائي";
+"settings.theme.light" = "فاتح";
+"settings.theme.dark" = "داكن";
+"settings.language" = "اللغة";
+"settings.push" = "إشعارات الدفع";
+"settings.logout" = "تسجيل الخروج";
+"settings.version" = "الإصدار";
+"common.error" = "خطأ";
+"common.retry" = "إعادة المحاولة";
+"common.cancel" = "إلغاء";
+"common.done" = "تم";

@@ -1,0 +1,50 @@
+//
+//  LanguageCatalog.swift
+//  Synapse Chat
+//
+//  Static catalog of the 20 languages supported by Synapse.
+//  Used by the SettingsView language picker.
+//
+
+import Foundation
+
+struct LanguageOption: Identifiable, Hashable {
+    let id: String          // ISO 639-1 code, e.g. "en"
+    let name: String        // English name, e.g. "English"
+    let nativeName: String  // Native name, e.g. "English" or "Deutsch"
+    let isRTL: Bool
+}
+
+enum LanguageCatalog {
+    /// All 20 supported languages, ordered by approximate speaker reach.
+    static let all: [LanguageOption] = [
+        LanguageOption(id: "en", name: "English",       nativeName: "English",            isRTL: false),
+        LanguageOption(id: "zh", name: "Chinese",       nativeName: "中文",                isRTL: false),
+        LanguageOption(id: "hi", name: "Hindi",         nativeName: "हिन्दी",               isRTL: false),
+        LanguageOption(id: "es", name: "Spanish",       nativeName: "Español",            isRTL: false),
+        LanguageOption(id: "fr", name: "French",        nativeName: "Français",           isRTL: false),
+        LanguageOption(id: "ar", name: "Arabic",        nativeName: "العربية",            isRTL: true),
+        LanguageOption(id: "pt", name: "Portuguese",    nativeName: "Português",          isRTL: false),
+        LanguageOption(id: "ru", name: "Russian",       nativeName: "Русский",            isRTL: false),
+        LanguageOption(id: "ja", name: "Japanese",      nativeName: "日本語",              isRTL: false),
+        LanguageOption(id: "de", name: "German",        nativeName: "Deutsch",            isRTL: false),
+        LanguageOption(id: "it", name: "Italian",       nativeName: "Italiano",           isRTL: false),
+        LanguageOption(id: "ko", name: "Korean",        nativeName: "한국어",               isRTL: false),
+        LanguageOption(id: "nl", name: "Dutch",         nativeName: "Nederlands",         isRTL: false),
+        LanguageOption(id: "pl", name: "Polish",        nativeName: "Polski",             isRTL: false),
+        LanguageOption(id: "tr", name: "Turkish",       nativeName: "Türkçe",             isRTL: false),
+        LanguageOption(id: "sv", name: "Swedish",       nativeName: "Svenska",            isRTL: false),
+        LanguageOption(id: "vi", name: "Vietnamese",    nativeName: "Tiếng Việt",         isRTL: false),
+        LanguageOption(id: "th", name: "Thai",          nativeName: "ไทย",                 isRTL: false),
+        LanguageOption(id: "id", name: "Indonesian",    nativeName: "Bahasa Indonesia",   isRTL: false),
+        LanguageOption(id: "uk", name: "Ukrainian",     nativeName: "Українська",         isRTL: false),
+    ]
+
+    /// Convenience: list of language codes only.
+    static let codes: [String] = all.map { $0.id }
+
+    /// Looks up a LanguageOption by code. Falls back to English.
+    static func option(for code: String) -> LanguageOption {
+        all.first(where: { $0.id == code }) ?? all[0]
+    }
+}

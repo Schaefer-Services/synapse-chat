@@ -1,0 +1,36 @@
+/* Synapse Chat - ไทย (th) */
+
+"app.name" = "Synapse Chat";
+"login.title" = "เข้าสู่ระบบ";
+"login.email" = "อีเมล";
+"login.password" = "รหัสผ่าน";
+"login.button" = "เข้าสู่ระบบ";
+"login.error" = "อีเมลหรือรหัสผ่านไม่ถูกต้อง";
+"login.loading" = "กำลังตรวจสอบ...";
+"chat.placeholder" = "ส่งข้อความถึง AI...";
+"chat.send" = "ส่ง";
+"chat.status.online" = "ออนไลน์";
+"chat.status.offline" = "ออฟไลน์";
+"chat.last_seen" = "ออนไลน์ล่าสุด";
+"chat.never" = "ไม่เคย";
+"chat.reply" = "ตอบกลับ";
+"chat.reply_to" = "กำลังตอบกลับถึง";
+"chat.cancel_reply" = "ยกเลิก";
+"chat.attach" = "แนบไฟล์";
+"chat.no_messages" = "ยังไม่มีข้อความ";
+"chat.error_send" = "ส่งข้อความไม่สำเร็จ";
+"chat.error_load" = "โหลดข้อความไม่สำเร็จ";
+"settings.title" = "การตั้งค่า";
+"settings.account" = "บัญชี";
+"settings.theme" = "ลักษณะ";
+"settings.theme.system" = "อัตโนมัติ";
+"settings.theme.light" = "สว่าง";
+"settings.theme.dark" = "มืด";
+"settings.language" = "ภาษา";
+"settings.push" = "การแจ้งเตือนแบบพุช";
+"settings.logout" = "ออกจากระบบ";
+"settings.version" = "เวอร์ชัน";
+"common.error" = "ข้อผิดพลาด";
+"common.retry" = "ลองอีกครั้ง";
+"common.cancel" = "ยกเลิก";
+"common.done" = "เสร็จสิ้น";

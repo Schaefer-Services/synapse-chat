@@ -6,27 +6,22 @@
 //
 
 import SwiftUI
-import SwiftData
 
 @main
 struct Synapse_ChatApp: App {
-    var sharedModelContainer: ModelContainer = {
-        let schema = Schema([
-            Item.self,
-        ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
 
-        do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
-        } catch {
-            fatalError("Could not create ModelContainer: \(error)")
-        }
-    }()
+    @StateObject private var auth = AuthManager.shared
+    @StateObject private var settings = SettingsViewModel()
 
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environmentObject(auth)
+                .environmentObject(settings)
+                .preferredColorScheme(settings.theme.colorScheme)
+                .task {
+                    await auth.restoreSession()
+                }
         }
-        .modelContainer(sharedModelContainer)
     }
 }

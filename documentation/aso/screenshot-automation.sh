@@ -1,0 +1,337 @@
+#!/usr/bin/env bash
+# =============================================================================
+# Synapse Chat — Screenshot Automation
+# -----------------------------------------------------------------------------
+# Captures App Store screenshots using fastlane snapshot.
+#
+# Output sizes:
+#   iPhone 6.7"  →  1290 × 2796 px
+#   iPhone 6.5"  →  1242 × 2688 px
+#   iPad 12.9"   →  2048 × 2732 px
+#   Mac          →  1280 × 800 px
+#   Apple TV     →  1920 × 1080 px
+#
+# Usage:
+#   chmod +x screenshot-automation.sh
+#   ./screenshot-automation.sh                 # all devices
+#   ./screenshot-automation.sh --devices iphones_only
+#   ./screenshot-automation.sh --languages en,de
+# =============================================================================
+set -euo pipefail
+
+# -----------------------------------------------------------------------------
+# Configuration
+# -----------------------------------------------------------------------------
+PROJECT="Synapse Chat.xcodeproj"
+SCHEME="Synapse Chat"
+OUTPUT_DIR="./fastlane/screenshots"
+LANGUAGES_DEFAULT="en,de,zh,ja,es,fr,pt,hi,ar,ru,ko,it,nl,pl,tr,sv,vi,th,id,uk"
+DEVICES_IPHONE="iPhone 15 Pro Max,iPhone 14 Plus"
+DEVICES_IPAD="iPad Pro (12.9-inch) (6th generation)"
+DEVICES_MAC="Mac"
+DEVICES_TV="Apple TV"
+
+# -----------------------------------------------------------------------------
+# Argument parsing
+# -----------------------------------------------------------------------------
+LANGUAGES="${LANGUAGES_DEFAULT:-}"
+DEVICE_FILTER="all"
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --devices)
+            DEVICE_FILTER="$2"
+            shift 2
+            ;;
+        --languages)
+            LANGUAGES="$2"
+            shift 2
+            ;;
+        --help|-h)
+            grep '^#' "$0" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *)
+            echo "Unknown argument: $1" >&2
+            exit 1
+            ;;
+    esac
+done
+
+case "$DEVICE_FILTER" in
+    all)
+        DEVICES="${DEVICES_IPHONE},${DEVICES_IPAD},${DEVICES_MAC},${DEVICES_TV}"
+        ;;
+    iphones_only)
+        DEVICES="${DEVICES_IPHONE}"
+        ;;
+    ipads_only)
+        DEVICES="${DEVICES_IPAD}"
+        ;;
+    mac_only)
+        DEVICES="${DEVICES_MAC}"
+        ;;
+    appletv_only)
+        DEVICES="${DEVICES_TV}"
+        ;;
+    *)
+        echo "Invalid --devices value: $DEVICE_FILTER" >&2
+        echo "Valid: all | iphones_only | ipads_only | mac_only | appletv_only" >&2
+        exit 1
+        ;;
+esac
+
+echo "============================================================"
+echo " Synapse Chat — Screenshot Automation"
+echo "------------------------------------------------------------"
+echo " Project:      ${PROJECT}"
+echo " Scheme:       ${SCHEME}"
+echo " Languages:    ${LANGUAGES}"
+echo " Devices:      ${DEVICES}"
+echo " Output:       ${OUTPUT_DIR}"
+echo "============================================================"
+
+# -----------------------------------------------------------------------------
+# Prerequisite checks
+# -----------------------------------------------------------------------------
+command -v fastlane >/dev/null 2>&1 || {
+    echo "[FAIL] fastlane not found. Install with: gem install fastlane"
+    exit 1
+}
+
+command -v xcodebuild >/dev/null 2>&1 || {
+    echo "[FAIL] xcodebuild not found. Install Xcode command-line tools."
+    exit 1
+}
+
+if [[ ! -d "${PROJECT}" ]]; then
+    echo "[FAIL] Project file not found: ${PROJECT}"
+    echo "       Run this script from the synapse-chat repo root."
+    exit 1
+fi
+
+# -----------------------------------------------------------------------------
+# Snapshot configuration
+# -----------------------------------------------------------------------------
+mkdir -p fastlane/screenshots
+
+# Write Snapfile if it doesn't exist
+if [[ ! -f fastlane/Snapfile ]]; then
+    cat > fastlane/Snapfile <<SNAPFILE
+# Auto-generated Snapfile for Synapse Chat
+
+project "../${PROJECT}"
+scheme "${SCHEME}"
+
+languages(${LANGUAGES})
+devices(${DEVICES})
+
+# Output directory
+output_directory "./screenshots"
+
+# Stop on first failure
+stop_after_first_error(true)
+
+# Clear previous screenshots
+clear_previous_screenshots(true)
+
+# Override status bar
+override_status_bar(true)
+override_status_bar_arguments(
+    "--time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
+     --batteryState charged --batteryLevel 100"
+)
+
+# Scheme-specific test plan that captures each App Store concept
+test_without_building(false)
+SNAPFILE
+    echo "[INFO] Wrote fastlane/Snapfile"
+fi
+
+# Write the UITest helper that takes the screenshots (idempotent)
+UITEST_FILE="Synapse ChatUITests/Synapse_ChatUITestsLaunchTests.swift"
+if [[ ! -f "${UITEST_FILE}" ]] || ! grep -q "captureAppStoreScreenshots" "${UITEST_FILE}"; then
+    cat > "${UITEST_FILE}" <<'SWIFT'
+//
+//  Synapse_ChatUITestsLaunchTests.swift
+//  Synapse ChatUITests
+//
+//  Generated by screenshot-automation.sh
+//
+
+import XCTest
+
+final class Synapse_ChatUITestsLaunchTests: XCTestCase {
+
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+    }
+
+    /// Captures all 5 App Store screenshot concepts.
+    /// Each helper function in the helper file navigates the app to the
+    /// right state, then calls snapshot("name").
+    func testCaptureAppStoreScreenshots() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITEST_MODE", "screenshots",
+                                "-DISABLE_ANIMATIONS", "YES"]
+        app.launch()
+
+        // 1. Chat with your AI
+        ChatScreenHelper.navigateToFirstConversation(app: app)
+        ChatScreenHelper.typeMessage(app: app, text: "Draft a reply to this email.")
+        snapshot("01_Chat_with_your_AI")
+
+        // 2. Never miss a reply (push notification mock)
+        ChatScreenHelper.simulateIncomingPush(app: app)
+        snapshot("02_Never_miss_a_reply")
+
+        // 3. Send files. Get answers.
+        ChatScreenHelper.attachFile(app: app, filename: "quarterly-report.pdf")
+        ChatScreenHelper.waitForAIResponse(app: app)
+        snapshot("03_Send_files_Get_answers")
+
+        // 4. Reply with context
+        ChatScreenHelper.swipeToReplyOnFirstAIMessage(app: app)
+        ChatScreenHelper.typeMessage(app: app, text: "Prefer async/await — rewrite?")
+        snapshot("04_Reply_with_context")
+
+        // 5. All your devices. One chat.
+        SettingsScreenHelper.openSettings(app: app)
+        SettingsScreenHelper.showMultiDeviceBanner(app: app)
+        snapshot("05_All_your_devices")
+    }
+}
+
+// MARK: - Helpers
+
+enum ChatScreenHelper {
+    static func navigateToFirstConversation(app: XCUIApplication) {
+        let firstCell = app.buttons.matching(
+            NSPredicate(format: "identifier == 'chat.list.cell.first'")
+        ).firstMatch
+        if firstCell.waitForExistence(timeout: 10) {
+            firstCell.tap()
+        }
+    }
+
+    static func typeMessage(app: XCUIApplication, text: String) {
+        let input = app.textFields["chat.input"]
+        if input.waitForExistence(timeout: 5) {
+            input.tap()
+            input.typeText(text)
+        }
+    }
+
+    static func attachFile(app: XCUIApplication, filename: String) {
+        let attach = app.buttons["chat.attach"]
+        if attach.waitForExistence(timeout: 5) { attach.tap() }
+        let fileCell = app.buttons[filename]
+        if fileCell.waitForExistence(timeout: 5) { fileCell.tap() }
+    }
+
+    static func waitForAIResponse(app: XCUIApplication) {
+        let sendButton = app.buttons["chat.send"]
+        if sendButton.waitForExistence(timeout: 5) { sendButton.tap() }
+        _ = app.staticTexts["chat.ai.response"].waitForExistence(timeout: 30)
+    }
+
+    static func swipeToReplyOnFirstAIMessage(app: XCUIApplication) {
+        let firstAI = app.otherElements["chat.bubble.ai.first"]
+        if firstAI.waitForExistence(timeout: 5) {
+            firstAI.swipeRight()
+            app.buttons["chat.action.reply"].tap()
+        }
+    }
+
+    static func simulateIncomingPush(app: XCUIApplication) {
+        // In UITEST_MODE the app posts a local notification on this identifier
+        app.buttons["debug.simulate_push"].tap()
+    }
+}
+
+enum SettingsScreenHelper {
+    static func openSettings(app: XCUIApplication) {
+        let settings = app.buttons["nav.settings"]
+        if settings.waitForExistence(timeout: 5) { settings.tap() }
+    }
+
+    static func showMultiDeviceBanner(app: XCUIApplication) {
+        app.buttons["debug.show_multidevice_banner"].tap()
+    }
+}
+SWIFT
+    echo "[INFO] Wrote ${UITEST_FILE}"
+fi
+
+# -----------------------------------------------------------------------------
+# Run fastlane snapshot
+# -----------------------------------------------------------------------------
+echo ""
+echo "[1/3] Running fastlane snapshot..."
+fastlane snapshot \
+    --project "${PROJECT}" \
+    --scheme "${SCHEME}" \
+    --languages "${LANGUAGES}" \
+    --devices "${DEVICES}" \
+    --output_directory "${OUTPUT_DIR}" \
+    --clear_previous_screenshots \
+    --override_status_bar \
+    --stop_after_first_error
+
+# -----------------------------------------------------------------------------
+# Post-process: rename + verify dimensions
+# -----------------------------------------------------------------------------
+echo ""
+echo "[2/3] Post-processing screenshots..."
+
+# Expected dimensions for canonical App Store upload
+declare -A EXPECTED_SIZE
+EXPECTED_SIZE["iPhone 15 Pro Max"]="1290x2796"
+EXPECTED_SIZE["iPhone 14 Plus"]="1242x2688"
+EXPECTED_SIZE["iPad Pro (12.9-inch) (6th generation)"]="2048x2732"
+EXPECTED_SIZE["Mac"]="1280x800"
+EXPECTED_SIZE["Apple TV"]="1920x1080"
+
+MISSING=0
+for device in "${!EXPECTED_SIZE[@]}"; do
+    expected="${EXPECTED_SIZE[$device]}"
+    for lang in $(echo "${LANGUAGES}" | tr ',' ' '); do
+        for shot in 01_Chat_with_your_AI 02_Never_miss_a_reply 03_Send_files_Get_answers 04_Reply_with_context 05_All_your_devices; do
+            file="${OUTPUT_DIR}/${lang}/${device}-${shot}.png"
+            if [[ ! -f "${file}" ]]; then
+                echo "[WARN] Missing: ${file}"
+                MISSING=$((MISSING + 1))
+                continue
+            fi
+            actual=$(sips -g pixelWidth -g pixelHeight "${file}" 2>/dev/null \
+                | awk '/pixelWidth/ {w=$2} /pixelHeight/ {h=$2} END {print w"x"h}')
+            if [[ "${actual}" != "${expected}" ]]; then
+                echo "[WARN] Wrong size: ${file} — got ${actual}, expected ${expected}"
+            fi
+        done
+    done
+done
+
+echo ""
+echo "[3/3] Generating fastlane frame artefacts (optional)..."
+fastlane frameit download_frames 2>/dev/null || true
+
+# -----------------------------------------------------------------------------
+# Summary
+# -----------------------------------------------------------------------------
+echo ""
+echo "============================================================"
+echo " DONE"
+echo "------------------------------------------------------------"
+if [[ ${MISSING} -gt 0 ]]; then
+    echo " ⚠ ${MISSING} screenshot(s) missing — check log above."
+else
+    echo " ✓ All screenshots captured successfully."
+fi
+echo ""
+echo " Next steps:"
+echo "   1. Apply overlay text via Figma template (aso-overlay.fig)."
+echo "   2. Verify each PNG < 5 MB."
+echo "   3. Upload to App Store Connect → Screenshots section."
+echo "============================================================"

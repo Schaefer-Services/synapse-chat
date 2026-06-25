@@ -1,0 +1,36 @@
+/* Synapse Chat - 한국어 (ko) */
+
+"app.name" = "Synapse Chat";
+"login.title" = "로그인";
+"login.email" = "이메일";
+"login.password" = "비밀번호";
+"login.button" = "로그인";
+"login.error" = "이메일 또는 비밀번호가 올바르지 않습니다";
+"login.loading" = "확인 중...";
+"chat.placeholder" = "AI에게 메시지 보내기...";
+"chat.send" = "보내기";
+"chat.status.online" = "온라인";
+"chat.status.offline" = "오프라인";
+"chat.last_seen" = "마지막으로 접속";
+"chat.never" = "없음";
+"chat.reply" = "답장";
+"chat.reply_to" = "답장 대상";
+"chat.cancel_reply" = "취소";
+"chat.attach" = "파일 첨부";
+"chat.no_messages" = "아직 메시지가 없습니다";
+"chat.error_send" = "메시지 전송 실패";
+"chat.error_load" = "메시지 로드 실패";
+"settings.title" = "설정";
+"settings.account" = "계정";
+"settings.theme" = "모양";
+"settings.theme.system" = "자동";
+"settings.theme.light" = "라이트";
+"settings.theme.dark" = "다크";
+"settings.language" = "언어";
+"settings.push" = "푸시 알림";
+"settings.logout" = "로그아웃";
+"settings.version" = "버전";
+"common.error" = "오류";
+"common.retry" = "다시 시도";
+"common.cancel" = "취소";
+"common.done" = "완료";

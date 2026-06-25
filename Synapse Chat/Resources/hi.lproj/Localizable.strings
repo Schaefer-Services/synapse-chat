@@ -1,0 +1,36 @@
+/* Synapse Chat - हिन्दी (hi) */
+
+"app.name" = "Synapse Chat";
+"login.title" = "साइन इन करें";
+"login.email" = "ईमेल";
+"login.password" = "पासवर्ड";
+"login.button" = "साइन इन करें";
+"login.error" = "अमान्य ईमेल या पासवर्ड";
+"login.loading" = "सत्यापित किया जा रहा है...";
+"chat.placeholder" = "AI को संदेश भेजें...";
+"chat.send" = "भेजें";
+"chat.status.online" = "ऑनलाइन";
+"chat.status.offline" = "ऑफ़लाइन";
+"chat.last_seen" = "अंतिम बार देखा गया";
+"chat.never" = "कभी नहीं";
+"chat.reply" = "जवाब दें";
+"chat.reply_to" = "को जवाब दे रहे हैं";
+"chat.cancel_reply" = "रद्द करें";
+"chat.attach" = "फ़ाइल जोड़ें";
+"chat.no_messages" = "अभी तक कोई संदेश नहीं";
+"chat.error_send" = "संदेश भेजने में विफल";
+"chat.error_load" = "संदेश लोड करने में विफल";
+"settings.title" = "सेटिंग्स";
+"settings.account" = "खाता";
+"settings.theme" = "रूप";
+"settings.theme.system" = "स्वचालित";
+"settings.theme.light" = "हल्का";
+"settings.theme.dark" = "गहरा";
+"settings.language" = "भाषा";
+"settings.push" = "पुश सूचनाएं";
+"settings.logout" = "लॉग आउट";
+"settings.version" = "संस्करण";
+"common.error" = "त्रुटि";
+"common.retry" = "पुनः प्रयास करें";
+"common.cancel" = "रद्द करें";
+"common.done" = "पूर्ण";

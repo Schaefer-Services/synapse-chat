@@ -1,0 +1,36 @@
+/* Synapse Chat - 日本語 (ja) */
+
+"app.name" = "Synapse Chat";
+"login.title" = "サインイン";
+"login.email" = "メールアドレス";
+"login.password" = "パスワード";
+"login.button" = "サインイン";
+"login.error" = "メールアドレスまたはパスワードが正しくありません";
+"login.loading" = "確認中...";
+"chat.placeholder" = "AIにメッセージを送信...";
+"chat.send" = "送信";
+"chat.status.online" = "オンライン";
+"chat.status.offline" = "オフライン";
+"chat.last_seen" = "最終オンライン";
+"chat.never" = "なし";
+"chat.reply" = "返信";
+"chat.reply_to" = "返信先";
+"chat.cancel_reply" = "キャンセル";
+"chat.attach" = "ファイルを添付";
+"chat.no_messages" = "まだメッセージはありません";
+"chat.error_send" = "メッセージの送信に失敗しました";
+"chat.error_load" = "メッセージの読み込みに失敗しました";
+"settings.title" = "設定";
+"settings.account" = "アカウント";
+"settings.theme" = "外観";
+"settings.theme.system" = "自動";
+"settings.theme.light" = "ライト";
+"settings.theme.dark" = "ダーク";
+"settings.language" = "言語";
+"settings.push" = "プッシュ通知";
+"settings.logout" = "ログアウト";
+"settings.version" = "バージョン";
+"common.error" = "エラー";
+"common.retry" = "再試行";
+"common.cancel" = "キャンセル";
+"common.done" = "完了";

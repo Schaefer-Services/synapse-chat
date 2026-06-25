@@ -1,0 +1,36 @@
+/* Synapse Chat - Svenska (sv) */
+
+"app.name" = "Synapse Chat";
+"login.title" = "Logga in";
+"login.email" = "E-post";
+"login.password" = "Lösenord";
+"login.button" = "Logga in";
+"login.error" = "Ogiltig e-post eller lösenord";
+"login.loading" = "Verifierar...";
+"chat.placeholder" = "Skicka meddelande till AI...";
+"chat.send" = "Skicka";
+"chat.status.online" = "online";
+"chat.status.offline" = "offline";
+"chat.last_seen" = "Senast sedd";
+"chat.never" = "aldrig";
+"chat.reply" = "Svara";
+"chat.reply_to" = "Svarar på";
+"chat.cancel_reply" = "Avbryt";
+"chat.attach" = "Bifoga fil";
+"chat.no_messages" = "Inga meddelanden än";
+"chat.error_send" = "Det gick inte att skicka meddelandet";
+"chat.error_load" = "Det gick inte att läsa in meddelanden";
+"settings.title" = "Inställningar";
+"settings.account" = "Konto";
+"settings.theme" = "Utseende";
+"settings.theme.system" = "Automatisk";
+"settings.theme.light" = "Ljus";
+"settings.theme.dark" = "Mörk";
+"settings.language" = "Språk";
+"settings.push" = "Push-notiser";
+"settings.logout" = "Logga ut";
+"settings.version" = "Version";
+"common.error" = "Fel";
+"common.retry" = "Försök igen";
+"common.cancel" = "Avbryt";
+"common.done" = "Klar";

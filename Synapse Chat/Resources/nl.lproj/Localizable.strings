@@ -1,0 +1,36 @@
+/* Synapse Chat - Nederlands (nl) */
+
+"app.name" = "Synapse Chat";
+"login.title" = "Inloggen";
+"login.email" = "E-mail";
+"login.password" = "Wachtwoord";
+"login.button" = "Inloggen";
+"login.error" = "Ongeldig e-mailadres of wachtwoord";
+"login.loading" = "Verifiëren...";
+"chat.placeholder" = "Stuur een bericht naar de AI...";
+"chat.send" = "Versturen";
+"chat.status.online" = "online";
+"chat.status.offline" = "offline";
+"chat.last_seen" = "Laatst gezien";
+"chat.never" = "nooit";
+"chat.reply" = "Antwoorden";
+"chat.reply_to" = "Antwoord op";
+"chat.cancel_reply" = "Annuleren";
+"chat.attach" = "Bestand toevoegen";
+"chat.no_messages" = "Nog geen berichten";
+"chat.error_send" = "Bericht verzenden mislukt";
+"chat.error_load" = "Berichten laden mislukt";
+"settings.title" = "Instellingen";
+"settings.account" = "Account";
+"settings.theme" = "Weergave";
+"settings.theme.system" = "Automatisch";
+"settings.theme.light" = "Licht";
+"settings.theme.dark" = "Donker";
+"settings.language" = "Taal";
+"settings.push" = "Pushmeldingen";
+"settings.logout" = "Uitloggen";
+"settings.version" = "Versie";
+"common.error" = "Fout";
+"common.retry" = "Opnieuw proberen";
+"common.cancel" = "Annuleren";
+"common.done" = "Gereed";

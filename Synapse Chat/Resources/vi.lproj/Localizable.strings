@@ -1,0 +1,36 @@
+/* Synapse Chat - Tiếng Việt (vi) */
+
+"app.name" = "Synapse Chat";
+"login.title" = "Đăng nhập";
+"login.email" = "Email";
+"login.password" = "Mật khẩu";
+"login.button" = "Đăng nhập";
+"login.error" = "Email hoặc mật khẩu không hợp lệ";
+"login.loading" = "Đang xác minh...";
+"chat.placeholder" = "Nhắn tin cho AI...";
+"chat.send" = "Gửi";
+"chat.status.online" = "trực tuyến";
+"chat.status.offline" = "ngoại tuyến";
+"chat.last_seen" = "Hoạt động cuối";
+"chat.never" = "chưa bao giờ";
+"chat.reply" = "Trả lời";
+"chat.reply_to" = "Đang trả lời";
+"chat.cancel_reply" = "Hủy";
+"chat.attach" = "Đính kèm tệp";
+"chat.no_messages" = "Chưa có tin nhắn";
+"chat.error_send" = "Gửi tin nhắn thất bại";
+"chat.error_load" = "Tải tin nhắn thất bại";
+"settings.title" = "Cài đặt";
+"settings.account" = "Tài khoản";
+"settings.theme" = "Giao diện";
+"settings.theme.system" = "Tự động";
+"settings.theme.light" = "Sáng";
+"settings.theme.dark" = "Tối";
+"settings.language" = "Ngôn ngữ";
+"settings.push" = "Thông báo đẩy";
+"settings.logout" = "Đăng xuất";
+"settings.version" = "Phiên bản";
+"common.error" = "Lỗi";
+"common.retry" = "Thử lại";
+"common.cancel" = "Hủy";
+"common.done" = "Xong";

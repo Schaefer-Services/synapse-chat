@@ -1,0 +1,36 @@
+/* Synapse Chat - Русский (ru) */
+
+"app.name" = "Synapse Chat";
+"login.title" = "Войти";
+"login.email" = "Эл. почта";
+"login.password" = "Пароль";
+"login.button" = "Войти";
+"login.error" = "Неверная почта или пароль";
+"login.loading" = "Проверка...";
+"chat.placeholder" = "Написать ИИ...";
+"chat.send" = "Отправить";
+"chat.status.online" = "в сети";
+"chat.status.offline" = "не в сети";
+"chat.last_seen" = "Был(а) в сети";
+"chat.never" = "никогда";
+"chat.reply" = "Ответить";
+"chat.reply_to" = "Ответ на";
+"chat.cancel_reply" = "Отмена";
+"chat.attach" = "Прикрепить файл";
+"chat.no_messages" = "Пока нет сообщений";
+"chat.error_send" = "Не удалось отправить сообщение";
+"chat.error_load" = "Не удалось загрузить сообщения";
+"settings.title" = "Настройки";
+"settings.account" = "Аккаунт";
+"settings.theme" = "Оформление";
+"settings.theme.system" = "Авто";
+"settings.theme.light" = "Светлая";
+"settings.theme.dark" = "Тёмная";
+"settings.language" = "Язык";
+"settings.push" = "Push-уведомления";
+"settings.logout" = "Выйти";
+"settings.version" = "Версия";
+"common.error" = "Ошибка";
+"common.retry" = "Повторить";
+"common.cancel" = "Отмена";
+"common.done" = "Готово";

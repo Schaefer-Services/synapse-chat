@@ -1,0 +1,36 @@
+/* Synapse Chat - English (en) */
+
+"app.name" = "Synapse Chat";
+"login.title" = "Sign In";
+"login.email" = "Email";
+"login.password" = "Password";
+"login.button" = "Sign In";
+"login.error" = "Invalid email or password";
+"login.loading" = "Verifying...";
+"chat.placeholder" = "Message the AI...";
+"chat.send" = "Send";
+"chat.status.online" = "online";
+"chat.status.offline" = "offline";
+"chat.last_seen" = "Last seen";
+"chat.never" = "never";
+"chat.reply" = "Reply";
+"chat.reply_to" = "Replying to";
+"chat.cancel_reply" = "Cancel";
+"chat.attach" = "Attach file";
+"chat.no_messages" = "No messages yet";
+"chat.error_send" = "Failed to send message";
+"chat.error_load" = "Failed to load messages";
+"settings.title" = "Settings";
+"settings.account" = "Account";
+"settings.theme" = "Appearance";
+"settings.theme.system" = "Automatic";
+"settings.theme.light" = "Light";
+"settings.theme.dark" = "Dark";
+"settings.language" = "Language";
+"settings.push" = "Push Notifications";
+"settings.logout" = "Logout";
+"settings.version" = "Version";
+"common.error" = "Error";
+"common.retry" = "Retry";
+"common.cancel" = "Cancel";
+"common.done" = "Done";

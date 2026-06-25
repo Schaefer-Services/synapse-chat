@@ -1,0 +1,393 @@
+//
+//  ChatView.swift
+//  Synapse Chat
+//
+//  Main chat screen. Shows:
+//  - Navigation toolbar with brand, status LED and last-seen text
+//  - ScrollViewReader + LazyVStack of message bubbles
+//  - Reply-preview bar above the input (when replyTo is set)
+//  - Input bar with TextField + attach + send buttons
+//  - Pull-to-refresh, auto-scroll to newest message
+//
+
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct ChatView: View {
+
+    @StateObject private var viewModel = ChatViewModel()
+
+    @State private var draftText: String = ""
+    @State private var isShowingFilePicker = false
+    @State private var pendingFiles: [URL] = []
+    @FocusState private var inputIsFocused: Bool
+
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 0) {
+                messagesList
+                Divider()
+                replyPreviewBar
+                inputBar
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    headerView
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        Task { await viewModel.loadHistory() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .accessibilityLabel("Refresh chat")
+                    .disabled(viewModel.isLoading)
+                }
+            }
+            .background(Color.appBackground)
+        }
+        .navigationViewStyle(.stack)
+        .task {
+            await viewModel.loadHistory()
+            viewModel.startPolling()
+        }
+        .onDisappear {
+            viewModel.stopPolling()
+        }
+        .alert("Error", isPresented: .constant(viewModel.error != nil), actions: {
+            Button("OK", role: .cancel) {
+                viewModel.error = nil
+            }
+        }, message: {
+            Text(viewModel.error ?? "")
+        })
+    }
+
+    // MARK: - Header (status LED + last seen)
+
+    private var headerView: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "brain.head.profile")
+                .font(.headline)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 4) {
+                    Text("Synapse")
+                        .fontWeight(.bold)
+                    Text("Chat")
+                        .fontWeight(.semibold)
+                        .foregroundColor(.secondary)
+                }
+                .font(.subheadline)
+                HStack(spacing: 4) {
+                    StatusLEDView(status: viewModel.chatStatus, size: 7)
+                    Text(lastSeenText)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+    }
+
+    private var lastSeenText: String {
+        guard let status = viewModel.chatStatus else {
+            return "Last seen: never"
+        }
+        let prefix = "Last seen: "
+        return prefix + (status.text.isEmpty ? "never" : status.text)
+    }
+
+    // MARK: - Messages list
+
+    private var messagesList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    if viewModel.isLoading && viewModel.messages.isEmpty {
+                        loadingPlaceholder
+                    } else if viewModel.messages.isEmpty {
+                        emptyState
+                    } else {
+                        ForEach(viewModel.messages) { message in
+                            MessageBubbleView(
+                                message: message,
+                                onReply: { msg in viewModel.setReply(to: msg) },
+                                onOpenFile: openFile
+                            )
+                            .id(message.id)
+                        }
+                    }
+                    if viewModel.isSending {
+                        sendingIndicator
+                    }
+                    // Anchoring helper for autoscroll.
+                    Color.clear
+                        .frame(height: 1)
+                        .id("bottomAnchor")
+                }
+                .padding(.vertical, 8)
+            }
+            .background(Color.appBackground)
+            .refreshable {
+                await viewModel.loadHistory()
+            }
+            .onChange(of: viewModel.messages.count) { _ in
+                scrollToBottom(proxy: proxy)
+            }
+        }
+    }
+
+    private func scrollToBottom(proxy: ScrollViewProxy) {
+        guard !viewModel.messages.isEmpty else { return }
+        // Defer to ensure the new row has been laid out.
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: 0.2)) {
+                proxy.scrollTo("bottomAnchor", anchor: .bottom)
+            }
+        }
+    }
+
+    // MARK: - States
+
+    private var loadingPlaceholder: some View {
+        VStack(spacing: 12) {
+            ProgressView()
+            Text("Loading chat history…")
+                .font(.callout)
+                .foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 60)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "bubble.left.and.bubble.right")
+                .font(.system(size: 40))
+                .foregroundColor(.secondary)
+            Text("No messages yet")
+                .font(.headline)
+            Text("Send a message below to start the conversation with your AI agent.")
+                .font(.callout)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 60)
+    }
+
+    private var sendingIndicator: some View {
+        HStack {
+            TypingDotsView()
+            Text("Synapse is thinking…")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
+
+    // MARK: - Reply preview bar
+
+    @ViewBuilder
+    private var replyPreviewBar: some View {
+        if let replyTo = viewModel.replyTo {
+            HStack(spacing: 8) {
+                Rectangle()
+                    .fill(Color.accentColor)
+                    .frame(width: 3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(replyTo.role.lowercased() == "human" ? "Replying to You" : "Replying to AI")
+                        .font(.caption2)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.secondary)
+                    Text(replyTo.content)
+                        .font(.footnote)
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: 0)
+                Button {
+                    viewModel.cancelReply()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title3)
+                        .foregroundColor(.secondary)
+                }
+                .accessibilityLabel("Cancel reply")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color.appSecondaryBackground)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    // MARK: - Input bar
+
+    private var inputBar: some View {
+        VStack(spacing: 0) {
+            if !pendingFiles.isEmpty {
+                pendingFilesBar
+            }
+            HStack(spacing: 8) {
+                Button {
+                    isShowingFilePicker = true
+                } label: {
+                    Image(systemName: "paperclip")
+                        .font(.title3)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Attach file")
+                .disabled(viewModel.isSending)
+
+                TextField("Message the AI…", text: $draftText)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.appSecondaryBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .focused($inputIsFocused)
+                    .submitLabel(.send)
+                    .onSubmit {
+                        Task { await sendCurrentDraft() }
+                    }
+
+                Button {
+                    Task { await sendCurrentDraft() }
+                } label: {
+                    Image(systemName: "paperplane.fill")
+                        .font(.title3)
+                        .foregroundColor(canSend ? .white : .secondary)
+                        .frame(width: 36, height: 36)
+                        .background(canSend ? Color.accentColor : Color.appSecondaryBackground)
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Send message")
+                .disabled(!canSend)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .background(Color.appSecondaryBackground)
+        #if os(iOS)
+        .background(Color.appSecondaryBackground.ignoresSafeArea(.container, edges: .bottom))
+        #endif
+        .fileImporter(
+            isPresented: $isShowingFilePicker,
+            allowedContentTypes: [UTType.item],
+            allowsMultipleSelection: true
+        ) { result in
+            switch result {
+            case .success(let urls):
+                pendingFiles.append(contentsOf: urls)
+            case .failure(let error):
+                viewModel.error = error.localizedDescription
+            }
+        }
+    }
+
+    private var canSend: Bool {
+        !viewModel.isSending && (!draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingFiles.isEmpty)
+    }
+
+    private var pendingFilesBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(pendingFiles, id: \.self) { url in
+                    HStack(spacing: 6) {
+                        Image(systemName: "doc")
+                            .font(.caption)
+                        Text(url.lastPathComponent)
+                            .font(.caption)
+                            .lineLimit(1)
+                        Button {
+                            pendingFiles.removeAll { $0 == url }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove \(url.lastPathComponent)")
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.accentColor.opacity(0.12))
+                    .clipShape(Capsule())
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+        }
+    }
+
+    // MARK: - Actions
+
+    private func sendCurrentDraft() async {
+        let text = draftText
+        let files = pendingFiles
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else {
+            return
+        }
+        draftText = ""
+        pendingFiles = []
+        if files.isEmpty {
+            await viewModel.sendMessage(text)
+        } else {
+            await viewModel.sendFiles(text, files)
+        }
+    }
+
+    private func openFile(_ file: ChatFile) {
+        // The shared SynapseAPI can expose a signed download URL.
+        // For now we simply log; integration step can wire a real download.
+        #if DEBUG
+        print("[ChatView] open file: \(file.filename) (id=\(file.id))")
+        #endif
+    }
+}
+
+// MARK: - Typing indicator
+
+private struct TypingDotsView: View {
+    @State private var phase: CGFloat = 0
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<3, id: \.self) { i in
+                Circle()
+                    .fill(Color.secondary)
+                    .frame(width: 6, height: 6)
+                    .scaleEffect(scale(for: i))
+                    .animation(
+                        .easeInOut(duration: 0.6)
+                            .repeatForever()
+                            .delay(Double(i) * 0.18),
+                        value: phase
+                    )
+            }
+        }
+        .padding(.leading, 12)
+        .onAppear { phase = 1 }
+    }
+
+    private func scale(for index: Int) -> CGFloat {
+        let offset = CGFloat(index) * 0.18
+        return 0.6 + 0.4 * abs(sin((phase + offset) * .pi))
+    }
+}
+
+// MARK: - Previews
+
+#if DEBUG
+struct ChatView_Previews: PreviewProvider {
+    static var previews: some View {
+        ChatView()
+            .preferredColorScheme(.dark)
+    }
+}
+#endif
