@@ -60,8 +60,16 @@ final class KeychainHelper: Sendable {
     /// rejects an operation (typically `errSecMissingEntitlement` on the
     /// iOS Simulator with unsigned builds). Keyed by `service/key` so
     /// parallel test instances with unique service strings stay isolated.
+    //
+    // `NSMutableDictionary` is NOT `Sendable` (it's a mutable reference
+    // type), so the static property needs `nonisolated(unsafe)`. Every
+    // access is serialised by `fallbackLock` below, so the unchecked
+    // annotation is sound.
     nonisolated(unsafe) private static let fallback: NSMutableDictionary = NSMutableDictionary()
-    nonisolated(unsafe) private static let fallbackLock = NSLock()
+    // `NSLock` is `Sendable` (it's a thread-synchronization primitive
+    // designed for concurrent access), so the `nonisolated(unsafe)`
+    // annotation would be redundant here and triggers a warning.
+    private static let fallbackLock = NSLock()
 
     init(service: String = "synapse-chat", key: String = "auth-token") {
         self.service = service

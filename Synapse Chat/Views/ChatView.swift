@@ -30,12 +30,18 @@ struct ChatView: View {
                 replyPreviewBar
                 inputBar
             }
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     headerView
                 }
-                ToolbarItem(placement: .navigationBarTrailing) {
+                // `.navigationBarTrailing` is iOS-only; `.primaryAction`
+                // is the cross-platform equivalent (available iOS 14+
+                // and macOS 11+) and renders in the trailing slot of the
+                // navigation bar on iOS just like `.navigationBarTrailing`.
+                ToolbarItem(placement: .primaryAction) {
                     Button {
                         Task { await viewModel.loadHistory() }
                     } label: {
@@ -136,7 +142,7 @@ struct ChatView: View {
             .refreshable {
                 await viewModel.loadHistory()
             }
-            .onChange(of: viewModel.messages.count) { _ in
+            .compatibleOnChange(of: viewModel.messages.count) {
                 scrollToBottom(proxy: proxy)
             }
         }
@@ -398,3 +404,23 @@ struct ChatView_Previews: PreviewProvider {
     }
 }
 #endif
+
+// MARK: - onChange compatibility shim
+
+/// `onChange(of:perform:)` was deprecated in macOS 14.0 / iOS 17.0 in favour
+/// of the two-parameter `onChange(of:initial:_:)` action. This helper picks
+/// the right form at runtime so the codebase compiles cleanly on both
+/// macOS 15+ (where the new API is mandatory) and iOS 15-16 (where only the
+/// deprecated form is available). The action closure takes no parameters
+/// because every call site in this file only needs the "something changed"
+/// signal — the new values are read from the observed property directly.
+private extension View {
+    @ViewBuilder
+    func compatibleOnChange<V: Equatable>(of value: V, perform action: @escaping () -> Void) -> some View {
+        if #available(iOS 17.0, macOS 14.0, *) {
+            self.onChange(of: value) { _, _ in action() }
+        } else {
+            self.onChange(of: value, perform: { _ in action() })
+        }
+    }
+}
