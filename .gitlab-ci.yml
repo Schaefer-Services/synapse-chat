@@ -41,7 +41,7 @@ test:ios:
       xcodebuild test \
         -project "Synapse Chat.xcodeproj" \
         -scheme "Synapse Chat" \
-        -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+        -destination 'generic/platform=iOS Simulator' \
         -only-testing:"Synapse ChatTests" \
         -resultBundlePath "TestResults.xcresult" \
         CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
