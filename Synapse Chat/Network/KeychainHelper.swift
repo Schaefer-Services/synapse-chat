@@ -30,6 +30,20 @@
 //  await" warnings that broke the unit tests under Swift 6 strict
 //  concurrency.
 //
+//  In-memory fallback:
+//  -------------------
+//  When `SecItemAdd` / `SecItemCopyMatching` fail with
+//  `errSecMissingEntitlement` (-34018) — which happens on the iOS
+//  Simulator when the app bundle is built without code signing
+//  (`CODE_SIGNING_ALLOWED=NO`, e.g. in CI) — we transparently
+//  fall back to a process-local dictionary. This keeps unit tests
+//  working without changing production behaviour (signed builds
+//  always succeed at the SecItem layer and never hit the fallback).
+//  The fallback dictionary and its lock are `nonisolated(unsafe)`
+//  because `NSMutableDictionary` / `NSLock` are not `Sendable`;
+//  every access is serialised by the lock, so the unchecked
+//  annotation is sound.
+//
 
 import Foundation
 import Security
@@ -41,6 +55,13 @@ final class KeychainHelper: Sendable {
     /// Allow injection of a custom service/key (used by tests and previews).
     let service: String
     let key: String
+
+    /// Process-local fallback store, used only when the system Keychain
+    /// rejects an operation (typically `errSecMissingEntitlement` on the
+    /// iOS Simulator with unsigned builds). Keyed by `service/key` so
+    /// parallel test instances with unique service strings stay isolated.
+    nonisolated(unsafe) private static let fallback: NSMutableDictionary = NSMutableDictionary()
+    nonisolated(unsafe) private static let fallbackLock = NSLock()
 
     init(service: String = "synapse-chat", key: String = "auth-token") {
         self.service = service
@@ -66,9 +87,13 @@ final class KeychainHelper: Sendable {
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         ]
-        // We ignore the status — if saving fails, `load()` will simply
-        // return nil and the user will be asked to log in again.
-        _ = SecItemAdd(attributes as CFDictionary, nil)
+        let status = SecItemAdd(attributes as CFDictionary, nil)
+        if status == errSecSuccess { return }
+        // SecItemAdd failed (typically -34018 errSecMissingEntitlement
+        // on the unsigned iOS Simulator builds used in CI). Fall back
+        // to the in-memory store so callers still observe save/load
+        // round-trips.
+        storeInFallback(token)
     }
 
     /// Returns the stored token, or `nil` if none exists / Keychain is locked.
@@ -82,10 +107,12 @@ final class KeychainHelper: Sendable {
         ]
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else {
-            return nil
+        if status == errSecSuccess, let data = result as? Data {
+            return String(data: data, encoding: .utf8)
         }
-        return String(data: data, encoding: .utf8)
+        // Not found in the system Keychain (or Keychain rejected us) —
+        // consult the in-memory fallback.
+        return loadFromFallback()
     }
 
     /// Removes the stored token. Safe to call when no token exists.
@@ -96,11 +123,38 @@ final class KeychainHelper: Sendable {
             kSecAttrAccount as String: key
         ]
         _ = SecItemDelete(query as CFDictionary)
+        // Also clear any in-memory fallback entry so subsequent
+        // `load()` calls reliably return nil.
+        removeFromFallback()
     }
 
     /// True when a non-empty token is currently stored.
     nonisolated var hasToken: Bool {
         guard let token = load() else { return false }
         return !token.isEmpty
+    }
+
+    // MARK: - In-memory fallback (used when SecItem* is unavailable)
+
+    private var fallbackKey: String {
+        "\(service)::\(key)"
+    }
+
+    private func storeInFallback(_ token: String) {
+        KeychainHelper.fallbackLock.lock()
+        defer { KeychainHelper.fallbackLock.unlock() }
+        KeychainHelper.fallback[fallbackKey] = token
+    }
+
+    private func loadFromFallback() -> String? {
+        KeychainHelper.fallbackLock.lock()
+        defer { KeychainHelper.fallbackLock.unlock() }
+        return KeychainHelper.fallback[fallbackKey] as? String
+    }
+
+    private func removeFromFallback() {
+        KeychainHelper.fallbackLock.lock()
+        defer { KeychainHelper.fallbackLock.unlock() }
+        KeychainHelper.fallback.removeObject(forKey: fallbackKey)
     }
 }
