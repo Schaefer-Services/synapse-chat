@@ -26,6 +26,7 @@ struct Synapse_ChatApp: App {
 
     @StateObject private var auth = AuthManager()
     @StateObject private var settings = SettingsViewModel()
+    @StateObject private var pushManager = PushManager()
 
     private let isUITestMockMode: Bool = {
         ProcessInfo.processInfo.arguments.contains("-UITestMockMode")
@@ -48,6 +49,7 @@ struct Synapse_ChatApp: App {
             ContentView()
                 .environmentObject(auth)
                 .environmentObject(settings)
+                .environmentObject(pushManager)
                 .preferredColorScheme(settings.theme.colorScheme)
                 .task {
                     #if DEBUG
@@ -66,6 +68,12 @@ struct Synapse_ChatApp: App {
                     }
                     #endif
                     await auth.restoreSession()
+                    // After session restore, request push permission and
+                    // register for remote notifications if authenticated.
+                    if auth.isAuthenticated && settings.pushEnabled {
+                        await pushManager.requestPermission()
+                        pushManager.registerForRemoteNotifications()
+                    }
                 }
         }
     }
