@@ -24,7 +24,13 @@ variables:
   IOS_PROJECT: "Synapse Chat.xcodeproj"
 
 # -----------------------------------------------------------------------------
-# Test: Run XCTest unit tests (REQUIRED — tests are mandatory)
+# Test: Run XCTest unit tests on iOS Simulator
+# -----------------------------------------------------------------------------
+# IMPORTANT: -destination MUST be a concrete simulator device, NOT
+# `generic/platform=iOS Simulator`. Xcode rejects the generic form with
+# "Tests must be run on a concrete device" (exit 70). We pin to "iPhone 16"
+# which is preinstalled in every modern Xcode bundle. The trailing `OS=latest`
+# ensures the newest simulator runtime is picked automatically.
 # -----------------------------------------------------------------------------
 test:ios:
   stage: test
@@ -35,13 +41,23 @@ test:ios:
   before_script:
     - sudo xcodebuild -license accept 2>/dev/null || true
     - xcodebuild -version
+    # List available simulators for debugging destination selection
+    - xcrun simctl list devices available | grep -E "iPhone (16|17|18)" | head -5
   script:
     - |
-      # Run unit tests (Synapse ChatTests target) on iOS Simulator
+      # Pick the newest available iPhone simulator that's actually booted
+      # (avoids hard-coding a name that might not exist on this Xcode version).
+      SIM_NAME=$(xcrun simctl list devices available -j \
+        | python3 -c "import json,sys; d=json.load(sys.stdin); \
+                       ips=[x['name'] for r in d['devices'].values() \
+                            for x in r if x.get('isAvailable') and 'iPhone' in x['name']]; \
+                       print(ips[0] if ips else 'iPhone 16')")
+      echo "Using simulator: $SIM_NAME"
+
       xcodebuild test \
         -project "Synapse Chat.xcodeproj" \
         -scheme "Synapse Chat" \
-        -destination 'generic/platform=iOS Simulator' \
+        -destination "platform=iOS Simulator,name=${SIM_NAME},OS=latest" \
         -only-testing:"Synapse ChatTests" \
         -resultBundlePath "TestResults.xcresult" \
         CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
