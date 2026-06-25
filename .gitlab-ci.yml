@@ -44,14 +44,21 @@ test:ios:
     - xcrun simctl list devices available | grep -E "iPhone (16|17|18)" | head -5
   script:
     - |
-      # Pick the newest available iPhone simulator that's actually booted
-      # (avoids hard-coding a name that might not exist on this Xcode version).
-      SIM_NAME=$(xcrun simctl list devices available -j \
-        | python3 -c "import json,sys; d=json.load(sys.stdin); \
-                       ips=[x['name'] for r in d['devices'].values() \
-                            for x in r if x.get('isAvailable') and 'iPhone' in x['name']]; \
-                       print(ips[0] if ips else 'iPhone 16')"
-      echo "Using simulator: $SIM_NAME"
+      # Pick the first available iPhone simulator (avoids hard-coding a
+      # name that might not exist on a different Xcode version).
+      # Output format from `xcrun simctl list devices available`:
+      #   "    iPhone 17 Pro (9F0743A4-...) (Shutdown)"
+      # We strip the UUID and state with sed, leaving just "iPhone 17 Pro".
+      SIM_NAME=$(xcrun simctl list devices available \
+        | grep "iPhone" \
+        | head -1 \
+        | sed -E 's/ \([0-9A-F-]+\).*//; s/^[[:space:]]+//')
+      echo "Using simulator: ${SIM_NAME}"
+      if [ -z "${SIM_NAME}" ]; then
+        echo "ERROR: No iPhone simulator available"
+        xcrun simctl list devices available
+        exit 1
+      fi
 
       xcodebuild test \
         -project "Synapse Chat.xcodeproj" \
