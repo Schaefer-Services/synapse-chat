@@ -10,10 +10,12 @@
 //  primarily used by the LLM agent, not the human iOS client.
 //  The iOS app uses this model only if a Mind Key is configured.
 //
+//  Marked `Sendable` so the value can cross actor boundaries.
+//
 
 import Foundation
 
-struct MemoryStats: Codable, Equatable {
+struct MemoryStats: Codable, Equatable, Sendable {
     let total: Int
     let categories: [String: Int]
     let priorities: [String: Int]

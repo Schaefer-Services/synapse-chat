@@ -15,6 +15,16 @@
 //    surfaced via the `error` published property so the UI can
 //    bind directly to it without do/catch.
 //
+//  Concurrency
+//  -----------
+//  `AuthManager` is `@MainActor`-isolated because it owns published
+//  UI state. The `init` is MainActor-isolated too — callers
+//  (the App's `@StateObject` and `@MainActor`-annotated tests)
+//  are already on MainActor. The cached-user-info loader is
+//  `nonisolated` so `init` can call it without an isolation hop;
+//  this is safe because `UserDefaults` and `JSONDecoder` are
+//  thread-safe.
+//
 
 import Foundation
 import Combine
@@ -24,7 +34,10 @@ class AuthManager: ObservableObject {
 
     /// Shared singleton for the app's root view. Prefer injecting an
     /// explicit instance in tests/previews.
-    nonisolated static let shared = AuthManager()
+    ///
+    /// MainActor-isolated because construction touches MainActor state.
+    /// Callers that aren't already on MainActor must `await` it.
+    static let shared = AuthManager()
 
     // MARK: - Published state
 
@@ -40,11 +53,14 @@ class AuthManager: ObservableObject {
     private let defaults: UserDefaults
 
     /// UserDefaults key for the cached `UserInfo` JSON blob.
-    private static let userInfoKey = "synapse.auth.userInfo"
+    ///
+    /// `nonisolated` because it's an immutable string constant —
+    /// safe to reference from any isolation domain.
+    nonisolated private static let userInfoKey = "synapse.auth.userInfo"
 
     // MARK: - Init
 
-    nonisolated init(
+    init(
         api: SynapseAPI = SynapseAPI(),
         keychain: KeychainHelper = .shared,
         defaults: UserDefaults = .standard
@@ -52,6 +68,9 @@ class AuthManager: ObservableObject {
         self.api = api
         self.keychain = keychain
         self.defaults = defaults
+        // Eagerly load any cached profile so the UI has something to
+        // show before `restoreSession()` finishes its network call.
+        self.currentUser = Self.loadCachedUserInfo(from: defaults)
     }
 
     // MARK: - Login
@@ -159,6 +178,11 @@ class AuthManager: ObservableObject {
         error = nil
     }
 
+    /// Loads the cached `UserInfo` from UserDefaults.
+    ///
+    /// `nonisolated` because it touches only thread-safe APIs
+    /// (`UserDefaults`, `JSONDecoder`). `UserInfo` is `Sendable`,
+    /// so its `Decodable` conformance is nonisolated too.
     nonisolated private static func loadCachedUserInfo(from defaults: UserDefaults) -> UserInfo? {
         guard let data = defaults.data(forKey: userInfoKey) else {
             return nil

@@ -18,11 +18,23 @@
 //  from `load()` rather than throwing — callers can simply treat
 //  "no token" as "not authenticated".
 //
+//  Concurrency
+//  -----------
+//  `KeychainHelper` is `Sendable` and all its methods are
+//  `nonisolated`. The Keychain Services C API (`SecItemAdd`,
+//  `SecItemCopyMatching`, `SecItemDelete`) is documented as
+//  thread-safe by Apple, so the wrapper doesn't need its own
+//  synchronization. Making the class `Sendable` lets tests call
+//  `save(token:)` synchronously from any isolation domain — this
+//  is what fixes the "expression is async but not marked with
+//  await" warnings that broke the unit tests under Swift 6 strict
+//  concurrency.
+//
 
 import Foundation
 import Security
 
-final class KeychainHelper {
+final class KeychainHelper: Sendable {
 
     nonisolated static let shared = KeychainHelper()
 
@@ -39,7 +51,7 @@ final class KeychainHelper {
 
     /// Stores the given token, replacing any existing value.
     /// An empty token is treated as `delete()`.
-    func save(token: String) {
+    nonisolated func save(token: String) {
         guard !token.isEmpty else {
             delete()
             return
@@ -60,7 +72,7 @@ final class KeychainHelper {
     }
 
     /// Returns the stored token, or `nil` if none exists / Keychain is locked.
-    func load() -> String? {
+    nonisolated func load() -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -77,7 +89,7 @@ final class KeychainHelper {
     }
 
     /// Removes the stored token. Safe to call when no token exists.
-    func delete() {
+    nonisolated func delete() {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -87,7 +99,7 @@ final class KeychainHelper {
     }
 
     /// True when a non-empty token is currently stored.
-    var hasToken: Bool {
+    nonisolated var hasToken: Bool {
         guard let token = load() else { return false }
         return !token.isEmpty
     }

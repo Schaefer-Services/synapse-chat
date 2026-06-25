@@ -10,10 +10,13 @@
 //  The `quoted_content`, `quoted_role`, and `files` fields are
 //  populated by JOINs on the server side and may be `nil`.
 //
+//  Marked `Sendable` so messages can flow freely across actor
+//  boundaries (network → MainActor view-model → SwiftUI views).
+//
 
 import Foundation
 
-struct ChatMessage: Codable, Identifiable, Equatable {
+struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
     let id: Int
     let role: String              // "human" | "agent"
     let content: String

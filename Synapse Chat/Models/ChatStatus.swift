@@ -11,10 +11,13 @@
 //    idle    (yellow) — heartbeat < 180s ago
 //    offline (red)    — heartbeat > 180s ago or never
 //
+//  Marked `Sendable` so the value can cross from the network layer
+//  to the MainActor-isolated view-model without an await hop.
+//
 
 import Foundation
 
-struct ChatStatus: Codable, Equatable {
+struct ChatStatus: Codable, Equatable, Sendable {
     let status: String            // "online" | "idle" | "offline"
     let color: String             // hex color, e.g. "#4ade80"
     let last_seen: Int            // epoch seconds, 0 if never

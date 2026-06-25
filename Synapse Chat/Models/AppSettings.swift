@@ -11,10 +11,14 @@
 //  `Helpers/PlatformColors.swift` to keep this file spec-pure
 //  and free of SwiftUI imports.
 //
+//  Both the enum and the struct are `Sendable` so they can be
+//  encoded/decoded from any isolation domain (Swift 6 strict
+//  concurrency).
+//
 
 import Foundation
 
-enum ThemeMode: String, CaseIterable, Codable {
+enum ThemeMode: String, CaseIterable, Codable, Sendable {
     case system
     case light
     case dark
@@ -30,7 +34,7 @@ enum ThemeMode: String, CaseIterable, Codable {
     }
 }
 
-struct AppSettings: Codable, Equatable {
+struct AppSettings: Codable, Equatable, Sendable {
     var theme: ThemeMode = .system
     var language: String = "en"
     var pushEnabled: Bool = true

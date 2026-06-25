@@ -15,7 +15,6 @@
 import Foundation
 import Combine
 import SwiftUI
-import Combine
 
 @MainActor
 final class SettingsViewModel: ObservableObject {
@@ -138,11 +137,7 @@ final class SettingsViewModel: ObservableObject {
 
     /// Picks a sensible default language from the device locale.
     private static func defaultLanguage() -> String {
-        #if os(iOS)
         let preferredLang = Locale.preferredLanguages.first ?? "en"
-        #else
-        let preferredLang = Locale.preferredLanguages.first ?? "en"
-        #endif
         let code = String(preferredLang.prefix(2))
         return LanguageCatalog.codes.contains(code) ? code : "en"
     }

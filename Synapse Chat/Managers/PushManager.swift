@@ -25,10 +25,18 @@ import UIKit
 /// macOS does not support `UIApplication.registerForRemoteNotifications`;
 /// on macOS the manager degrades to permission requests only and never
 /// subscribes to a remote APNS endpoint.
+///
+/// Concurrency
+/// -----------
+/// `@MainActor`-isolated because it owns published UI state. The
+/// `init` is MainActor-isolated too — callers (the App's
+/// `@StateObject` and `@MainActor`-annotated tests) are already on
+/// MainActor. Setting `notificationCenter.delegate = self` from
+/// `init` is therefore safe.
 @MainActor
 final class PushManager: NSObject, ObservableObject {
 
-    nonisolated static let shared = PushManager()
+    static let shared = PushManager()
 
     // MARK: - Published state
 
@@ -40,18 +48,16 @@ final class PushManager: NSObject, ObservableObject {
     private let api: SynapseAPI
     private let notificationCenter: UNUserNotificationCenter
 
-    nonisolated init(
+    init(
         api: SynapseAPI = SynapseAPI(),
         notificationCenter: UNUserNotificationCenter = .current()
     ) {
         self.api = api
         self.notificationCenter = notificationCenter
         super.init()
-        // Wire ourselves as the delegate on the MainActor since
-        // UNUserNotificationCenterDelegate is @MainActor-isolated.
-        Task { @MainActor in
-            self.notificationCenter.delegate = self
-        }
+        // Wire ourselves as the delegate so foreground presentation and
+        // tap handling can be customised.
+        self.notificationCenter.delegate = self
     }
 
     // MARK: - Permission

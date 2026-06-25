@@ -40,12 +40,32 @@
 //  - `getMemoryStats()` requires a Mind Key, not a JWT. It will throw
 //    `.unauthorized` when called with only a JWT.
 //
+//  Concurrency
+//  -----------
+//  `SynapseAPI` is `Sendable` and all its methods are `nonisolated`.
+//  All instance state is `let`-bound, and the dependencies
+//  (`URLSession`, `JSONEncoder`, `JSONDecoder`, `KeychainHelper`)
+//  are themselves `Sendable`. Making the class `Sendable` lets
+//  view-models and tests call API methods synchronously from any
+//  isolation domain — this is what fixes the test failures under
+//  Swift 6 strict concurrency.
+//
+//  The static `defaultSession` override is `nonisolated(unsafe)`
+//  because it is set exactly once at app launch (in
+//  `Synapse_ChatApp.init()` when `-UITestMockMode` is passed)
+//  before any `SynapseAPI` instance is created and before any
+//  concurrent access can occur. `URLSession` itself is thread-safe
+//  for reads, so even concurrent reads of the post-launch value are
+//  safe. `nonisolated(unsafe)` is the official Swift annotation for
+//  "I have verified this access pattern is race-free" — it does not
+//  introduce synchronization, it just asserts the safety.
+//
 
 import Foundation
 
 // MARK: - SynapseAPIError
 
-enum SynapseAPIError: LocalizedError, Equatable {
+enum SynapseAPIError: LocalizedError, Equatable, Sendable {
     /// No Bearer token in Keychain — caller should show login UI.
     case notAuthenticated
     /// 401 from /login — wrong email or password.
@@ -107,7 +127,7 @@ enum SynapseAPIError: LocalizedError, Equatable {
 
 // MARK: - SynapseAPI
 
-final class SynapseAPI {
+final class SynapseAPI: Sendable {
 
     /// Production base URL. Overrideable in init for tests / previews.
     nonisolated static let productionBaseURL: URL = URL(string: "https://synapse.schaefer.zone")
@@ -117,23 +137,32 @@ final class SynapseAPI {
     let session: URLSession
     let keychain: KeychainHelper
 
-    /// Global override for the default URLSession. Used by UI tests to
-    /// inject `UITestMockURLProtocol` into every `SynapseAPI` instance
-    /// without changing call sites. In production this stays `.shared`.
-    /// Uses a static var with a lock-free getter because URLSession is
-    /// thread-safe and the value is only set once during app launch
-    /// (before any concurrent access).
-    private static var _defaultSession: URLSession = .shared
-    static var defaultSession: URLSession {
+    /// Global override for the default `URLSession`. Used by UI tests
+    /// to inject `UITestMockURLProtocol` into every `SynapseAPI`
+    /// instance without changing call sites. In production this stays
+    /// `.shared`.
+    ///
+    /// Marked `nonisolated(unsafe)` because the access pattern is
+    /// set-once-at-app-launch-then-read-only:
+    ///   1. `Synapse_ChatApp.init()` runs synchronously on the main
+    ///      thread before any `SynapseAPI` instance is constructed.
+    ///   2. From that point on the value is only read, never written.
+    ///   3. `URLSession` itself is documented as thread-safe for
+    ///      concurrent reads.
+    /// `nonisolated(unsafe)` is the explicit Swift annotation that
+    /// asserts "I have verified this access pattern is race-free".
+    private nonisolated(unsafe) static var _defaultSession: URLSession = .shared
+
+    nonisolated static var defaultSession: URLSession {
         get { _defaultSession }
         set { _defaultSession = newValue }
     }
 
-    private let decoder: JSONDecoder = {
+    private nonisolated let decoder: JSONDecoder = {
         let d = JSONDecoder()
         return d
     }()
-    private let encoder: JSONEncoder = {
+    private nonisolated let encoder: JSONEncoder = {
         let e = JSONEncoder()
         return e
     }()
@@ -155,7 +184,7 @@ final class SynapseAPI {
     /// POST /login — exchanges email/password for a JWT.
     /// On success the token is persisted to the Keychain.
     @discardableResult
-    func login(email: String, password: String) async throws -> UserInfo {
+    nonisolated func login(email: String, password: String) async throws -> UserInfo {
         struct Body: Encodable {
             let email: String
             let password: String
@@ -172,7 +201,7 @@ final class SynapseAPI {
     /// POST /logout — invalidates the session on the server (best-effort).
     /// Always clears the local token, even if the network call fails
     /// or no token was stored to begin with.
-    func logout() async throws {
+    nonisolated func logout() async throws {
         // Best-effort server call; never let network failures prevent
         // us from clearing the local token.
         if let req = try? makeRequest(path: "/logout", method: "POST", authenticated: true) {
@@ -187,7 +216,7 @@ final class SynapseAPI {
     /// that endpoint requires a Mind Key (not a JWT) and would always
     /// return 401 for the iOS app's JWT auth. We use GET /chat/unread
     /// instead, which is JWT-protected and equally lightweight.
-    func validateToken() async throws -> Bool {
+    nonisolated func validateToken() async throws -> Bool {
         guard keychain.hasToken else { return false }
         let req = try makeRequest(path: "/chat/unread", method: "GET", authenticated: true)
         do {
@@ -203,7 +232,7 @@ final class SynapseAPI {
     // MARK: - Chat history
 
     /// GET /chat/history?limit=N — fetches the most recent N messages.
-    func getChatHistory(limit: Int = 50) async throws -> [ChatMessage] {
+    nonisolated func getChatHistory(limit: Int = 50) async throws -> [ChatMessage] {
         let path = "/chat/history?limit=\(clamp(limit, upperBound: 200))"
         let req = try makeRequest(path: path, method: "GET", authenticated: true)
         let resp: HistoryResponse = try await perform(req)
@@ -211,7 +240,7 @@ final class SynapseAPI {
     }
 
     /// GET /chat/history?since=ID&limit=N — fetches messages newer than `sinceId`.
-    func getChatHistory(sinceId: Int, limit: Int = 50) async throws -> [ChatMessage] {
+    nonisolated func getChatHistory(sinceId: Int, limit: Int = 50) async throws -> [ChatMessage] {
         let path = "/chat/history?since=\(sinceId)&limit=\(clamp(limit, upperBound: 200))"
         let req = try makeRequest(path: path, method: "GET", authenticated: true)
         let resp: HistoryResponse = try await perform(req)
@@ -223,7 +252,7 @@ final class SynapseAPI {
     ///
     /// The backend's /chat/poll endpoint is Mind-Key-only (LLM side),
     /// so we route through /chat/history instead which works with JWT.
-    func pollMessages() async throws -> [ChatMessage] {
+    nonisolated func pollMessages() async throws -> [ChatMessage] {
         return try await getChatHistory(limit: 50)
     }
 
@@ -231,7 +260,7 @@ final class SynapseAPI {
 
     /// POST /chat/send — sends a plain text message.
     @discardableResult
-    func sendMessage(content: String, replyToId: Int? = nil) async throws -> ChatMessage {
+    nonisolated func sendMessage(content: String, replyToId: Int? = nil) async throws -> ChatMessage {
         struct Body: Encodable {
             let content: String
             let reply_to_id: Int?
@@ -251,7 +280,7 @@ final class SynapseAPI {
     /// `replyToId` is sent as a form field; the current backend ignores it
     /// for uploads but we forward it for forward compatibility.
     @discardableResult
-    func sendMessageWithFiles(
+    nonisolated func sendMessageWithFiles(
         text: String,
         files: [(data: Data, filename: String, mimeType: String)],
         replyToId: Int? = nil
@@ -289,13 +318,13 @@ final class SynapseAPI {
     // MARK: - Chat status & unread
 
     /// GET /chat/status — agent online status (online / idle / offline).
-    func getChatStatus() async throws -> ChatStatus {
+    nonisolated func getChatStatus() async throws -> ChatStatus {
         let req = try makeRequest(path: "/chat/status", method: "GET", authenticated: true)
         return try await perform(req)
     }
 
     /// GET /chat/unread — returns the number of unread agent messages.
-    func getUnreadCount() async throws -> Int {
+    nonisolated func getUnreadCount() async throws -> Int {
         let req = try makeRequest(path: "/chat/unread", method: "GET", authenticated: true)
         let resp: UnreadResponse = try await perform(req)
         return resp.agent
@@ -304,14 +333,14 @@ final class SynapseAPI {
     // MARK: - Files
 
     /// GET /chat/file/:id — downloads the binary content of a file.
-    func downloadFile(id: Int) async throws -> Data {
+    nonisolated func downloadFile(id: Int) async throws -> Data {
         let req = try makeRequest(path: "/chat/file/\(id)", method: "GET", authenticated: true)
         let (data, _) = try await performRaw(req)
         return data
     }
 
     /// GET /chat/files/:messageId — lists file metadata for a message.
-    func getFiles(messageId: Int) async throws -> [ChatFile] {
+    nonisolated func getFiles(messageId: Int) async throws -> [ChatFile] {
         let req = try makeRequest(path: "/chat/files/\(messageId)", method: "GET", authenticated: true)
         let resp: FilesListResponse = try await perform(req)
         // The backend omits `message_id` in this response, so we inject
@@ -331,7 +360,7 @@ final class SynapseAPI {
 
     /// POST /push/subscribe — registers a Web Push subscription.
     /// On iOS the endpoint is typically `apns://<hex-token>` with empty keys.
-    func subscribePush(
+    nonisolated func subscribePush(
         endpoint: String,
         keysWithAuth: (p256dh: String, auth: String)
     ) async throws {
@@ -353,7 +382,7 @@ final class SynapseAPI {
     }
 
     /// POST /push/unsubscribe — removes a Web Push subscription by endpoint.
-    func unsubscribePush(endpoint: String) async throws {
+    nonisolated func unsubscribePush(endpoint: String) async throws {
         struct Body: Encodable {
             let endpoint: String
         }
@@ -370,7 +399,7 @@ final class SynapseAPI {
     /// WARNING: this endpoint requires a Mind Key, not a JWT. The iOS
     /// app's primary auth is JWT, so this method will throw
     /// `.unauthorized` unless a Mind Key has been configured out-of-band.
-    func getMemoryStats() async throws -> MemoryStats {
+    nonisolated func getMemoryStats() async throws -> MemoryStats {
         let req = try makeRequest(path: "/memory/stats", method: "GET", authenticated: true)
         // The backend returns `{ ...stats, _meta: {...} }`. We decode only
         // the stats fields and ignore `_meta` via the implicit
@@ -382,7 +411,7 @@ final class SynapseAPI {
 
     /// Builds a URLRequest with Bearer header (when `authenticated`).
     /// Throws `.notAuthenticated` when a token is required but missing.
-    private func makeRequest(
+    nonisolated private func makeRequest(
         path: String,
         method: String,
         authenticated: Bool,
@@ -418,7 +447,7 @@ final class SynapseAPI {
     }
 
     /// Executes the request and decodes the JSON body into `T`.
-    private func perform<T: Decodable>(_ request: URLRequest) async throws -> T {
+    nonisolated private func perform<T: Decodable & Sendable>(_ request: URLRequest) async throws -> T {
         let (data, _) = try await performRaw(request)
         do {
             return try decoder.decode(T.self, from: data)
@@ -429,7 +458,7 @@ final class SynapseAPI {
 
     /// Executes the request and returns the raw response payload.
     /// Maps non-2xx status codes to the matching `SynapseAPIError`.
-    private func performRaw(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    nonisolated private func performRaw(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let data: Data
         let response: URLResponse
         do {
@@ -464,36 +493,36 @@ final class SynapseAPI {
     }
 
     /// Clamps an integer to the 1...upperBound range the backend accepts.
-    private func clamp(_ value: Int, upperBound: Int) -> Int {
+    nonisolated private func clamp(_ value: Int, upperBound: Int) -> Int {
         return min(max(value, 1), upperBound)
     }
 }
 
 // MARK: - Private response shapes
 
-private struct LoginResponse: Decodable {
+private struct LoginResponse: Decodable, Sendable {
     let status: String
     let user: UserInfo
     let token: String
 }
 
-private struct HistoryResponse: Decodable {
+private struct HistoryResponse: Decodable, Sendable {
     let messages: [ChatMessage]
     let count: Int
 }
 
-private struct UnreadResponse: Decodable {
+private struct UnreadResponse: Decodable, Sendable {
     let agent: Int
     let human: Int
 }
 
-private struct FilesListResponse: Decodable {
+private struct FilesListResponse: Decodable, Sendable {
     let files: [RawFile]
 }
 
 /// Raw file shape returned by GET /chat/files/:messageId —
 /// `message_id` is omitted by the backend here.
-private struct RawFile: Decodable {
+private struct RawFile: Decodable, Sendable {
     let id: Int
     let filename: String
     let mime_type: String
@@ -502,7 +531,7 @@ private struct RawFile: Decodable {
 
 /// Response from POST /chat/upload — the file objects use `size`
 /// and `mime` instead of the standard `file_size` / `mime_type`.
-private struct UploadResponse: Decodable {
+private struct UploadResponse: Decodable, Sendable {
     let id: Int
     let role: String
     let content: String
@@ -535,7 +564,7 @@ private struct UploadResponse: Decodable {
     }
 }
 
-private struct UploadedFile: Decodable {
+private struct UploadedFile: Decodable, Sendable {
     let id: Int
     let filename: String
     let size: Int
