@@ -38,12 +38,13 @@ final class KeychainHelper {
     // MARK: - Public API
 
     /// Stores the given token, replacing any existing value.
-    /// A nil or empty token is treated as `delete()`.
+    /// An empty token is treated as `delete()`.
     func save(token: String) {
-        guard !token.isEmpty, let data = Data(token.utf8) as Data? else {
+        guard !token.isEmpty else {
             delete()
             return
         }
+        let data = Data(token.utf8)
         // Always delete first so we don't get errSecDuplicateItem.
         delete()
         let attributes: [String: Any] = [

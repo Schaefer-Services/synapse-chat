@@ -40,7 +40,7 @@ class AuthManager: ObservableObject {
     private let defaults: UserDefaults
 
     /// UserDefaults key for the cached `UserInfo` JSON blob.
-    private let userInfoKey = "synapse.auth.userInfo"
+    private static let userInfoKey = "synapse.auth.userInfo"
 
     // MARK: - Init
 
@@ -150,20 +150,20 @@ class AuthManager: ObservableObject {
 
     private func persistUserInfo(_ user: UserInfo) {
         if let data = try? JSONEncoder().encode(user) {
-            defaults.set(data, forKey: userInfoKey)
+            defaults.set(data, forKey: Self.userInfoKey)
         }
     }
 
     private func clearLocalState() {
         keychain.delete()
-        defaults.removeObject(forKey: userInfoKey)
+        defaults.removeObject(forKey: Self.userInfoKey)
         currentUser = nil
         isAuthenticated = false
         error = nil
     }
 
     private static func loadCachedUserInfo(from defaults: UserDefaults) -> UserInfo? {
-        guard let data = defaults.data(forKey: "synapse.auth.userInfo") else {
+        guard let data = defaults.data(forKey: userInfoKey) else {
             return nil
         }
         return try? JSONDecoder().decode(UserInfo.self, from: data)

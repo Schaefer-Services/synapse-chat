@@ -160,7 +160,7 @@ struct MessageBubbleView: View {
                     onOpenFile?(file)
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: fileIcon(for: file.mime_type ?? ""))
+                        Image(systemName: fileIcon(for: file.mime_type))
                             .font(.body)
                             .frame(width: 22)
                         VStack(alignment: .leading, spacing: 1) {

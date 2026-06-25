@@ -38,6 +38,6 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     /// True when this message quotes another message.
     var hasQuote: Bool {
         guard let q = quoted_content, !q.isEmpty else { return false }
-        return reply_to_id != nil && q.count > 0
+        return reply_to_id != nil
     }
 }

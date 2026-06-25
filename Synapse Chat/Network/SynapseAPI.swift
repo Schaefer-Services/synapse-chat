@@ -119,6 +119,11 @@ final class SynapseAPI {
     let session: URLSession
     let keychain: KeychainHelper
 
+    /// Global override for the default URLSession. Used by UI tests to
+    /// inject `UITestMockURLProtocol` into every `SynapseAPI` instance
+    /// without changing call sites. In production this stays `.shared`.
+    static var defaultSession: URLSession = .shared
+
     private let decoder: JSONDecoder = {
         let d = JSONDecoder()
         return d
@@ -130,11 +135,13 @@ final class SynapseAPI {
 
     init(
         baseURL: URL = SynapseAPI.productionBaseURL,
-        session: URLSession = .shared,
+        session: URLSession? = nil,
         keychain: KeychainHelper = .shared
     ) {
         self.baseURL = baseURL
-        self.session = session
+        // Fall back to the class-level default so UI tests can swap the
+        // session globally without each caller knowing about it.
+        self.session = session ?? SynapseAPI.defaultSession
         self.keychain = keychain
     }
 

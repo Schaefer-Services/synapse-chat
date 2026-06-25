@@ -118,13 +118,8 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
-            #if os(macOS)
-            .formStyle(.grouped)
-            #endif
         }
-        #if os(macOS)
         .navigationViewStyle(.stack)
-        #endif
     }
 
     // MARK: - Helpers

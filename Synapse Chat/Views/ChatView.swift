@@ -55,10 +55,11 @@ struct ChatView: View {
         .onDisappear {
             viewModel.stopPolling()
         }
-        .alert("Error", isPresented: .constant(viewModel.error != nil), actions: {
-            Button("OK", role: .cancel) {
-                viewModel.error = nil
-            }
+        .alert("Error", isPresented: Binding(
+            get: { viewModel.error != nil },
+            set: { if !$0 { viewModel.error = nil } }
+        ), actions: {
+            Button("OK", role: .cancel) { }
         }, message: {
             Text(viewModel.error ?? "")
         })
@@ -81,6 +82,7 @@ struct ChatView: View {
                 .font(.subheadline)
                 HStack(spacing: 4) {
                     StatusLEDView(status: viewModel.chatStatus, size: 7)
+                        .accessibilityIdentifier("chat.status.led")
                     Text(lastSeenText)
                         .font(.caption2)
                         .foregroundColor(.secondary)
@@ -115,6 +117,7 @@ struct ChatView: View {
                                 onOpenFile: openFile
                             )
                             .id(message.id)
+                            .accessibilityIdentifier("chat.message.\(message.id)")
                         }
                     }
                     if viewModel.isSending {
@@ -254,6 +257,7 @@ struct ChatView: View {
                     .onSubmit {
                         Task { await sendCurrentDraft() }
                     }
+                    .accessibilityIdentifier("chat.input")
 
                 Button {
                     Task { await sendCurrentDraft() }
@@ -267,6 +271,7 @@ struct ChatView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Send message")
+                .accessibilityIdentifier("chat.send")
                 .disabled(!canSend)
             }
             .padding(.horizontal, 12)

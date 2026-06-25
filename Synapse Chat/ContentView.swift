@@ -2,14 +2,17 @@
 //  ContentView.swift
 //  Synapse Chat
 //
-//  Created by Michael Schäfer on 25.06.26.
+//  Root view that routes between Login and the main TabView (Chat + Settings)
+//  based on the AuthManager's `isAuthenticated` state. Also applies the
+//  user's preferred color scheme (system / light / dark) at the root.
 //
 
 import SwiftUI
 
-/// Root view — routes between login and the main tab bar based on auth.
 struct ContentView: View {
+
     @EnvironmentObject private var auth: AuthManager
+    @EnvironmentObject private var settings: SettingsViewModel
 
     var body: some View {
         Group {
@@ -20,11 +23,15 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut, value: auth.isAuthenticated)
+        .preferredColorScheme(settings.theme.colorScheme)
     }
 }
 
 // MARK: - MainTabView
 
+/// Two-tab container shown when the user is authenticated:
+/// - Chat tab → ChatView
+/// - Settings tab → SettingsView
 struct MainTabView: View {
     var body: some View {
         TabView {
@@ -43,8 +50,14 @@ struct MainTabView: View {
     }
 }
 
-#Preview {
-    ContentView()
-        .environmentObject(AuthManager.shared)
-        .environmentObject(SettingsViewModel())
+// MARK: - Previews
+
+#if DEBUG
+struct ContentView_Previews: PreviewProvider {
+    static var previews: some View {
+        ContentView()
+            .environmentObject(AuthManager())
+            .environmentObject(SettingsViewModel())
+    }
 }
+#endif
