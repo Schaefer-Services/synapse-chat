@@ -120,7 +120,14 @@ final class SynapseAPI {
     /// Global override for the default URLSession. Used by UI tests to
     /// inject `UITestMockURLProtocol` into every `SynapseAPI` instance
     /// without changing call sites. In production this stays `.shared`.
-    nonisolated static var defaultSession: URLSession = .shared
+    /// Uses a static var with a lock-free getter because URLSession is
+    /// thread-safe and the value is only set once during app launch
+    /// (before any concurrent access).
+    private static var _defaultSession: URLSession = .shared
+    static var defaultSession: URLSession {
+        get { _defaultSession }
+        set { _defaultSession = newValue }
+    }
 
     private let decoder: JSONDecoder = {
         let d = JSONDecoder()
