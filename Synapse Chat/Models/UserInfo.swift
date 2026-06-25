@@ -8,16 +8,19 @@
 //  `display_name` is optional because the backend may omit it
 //  (e.g. when the user registered without one).
 //
-//  Marked `Sendable` so the type can be decoded/encoded from any
-//  isolation domain — required under Swift 6 strict concurrency
-//  (`-default-isolation=MainActor` + `NonisolatedNonsendingByDefault`)
-//  because `JSONDecoder.decode(UserInfo.self, ...)` is called from
-//  both MainActor and nonisolated contexts.
+//  Marked `nonisolated struct` to opt out of the project-wide
+//  `-default-isolation=MainActor`. `Sendable` alone is NOT enough
+//  under Xcode 26 — the `Decodable` / `Encodable` conformances
+//  remain MainActor-isolated by default, which prevents the type
+//  from being decoded from a nonisolated context (e.g. the
+//  `SynapseAPI.perform<T: Decodable & Sendable>` helper). Marking
+//  the whole struct `nonisolated` makes all its conformances
+//  nonisolated too.
 //
 
 import Foundation
 
-struct UserInfo: Codable, Identifiable, Equatable, Sendable {
+nonisolated struct UserInfo: Codable, Identifiable, Equatable, Sendable {
     let id: String
     let email: String
     let display_name: String?

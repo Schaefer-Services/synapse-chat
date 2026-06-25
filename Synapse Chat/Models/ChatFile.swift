@@ -11,13 +11,13 @@
 //  Note: the actual binary blob lives at GET /chat/file/:id
 //  and is fetched separately via `SynapseAPI.downloadFile(id:)`.
 //
-//  Marked `Sendable` so the value can cross actor boundaries
-//  alongside its parent `ChatMessage`.
+//  Marked `nonisolated struct` to opt out of MainActor default
+//  isolation — see `UserInfo.swift` for the rationale.
 //
 
 import Foundation
 
-struct ChatFile: Codable, Identifiable, Equatable, Sendable {
+nonisolated struct ChatFile: Codable, Identifiable, Equatable, Sendable {
     let id: Int
     let message_id: Int
     let filename: String

@@ -47,8 +47,7 @@
 //  (`URLSession`, `JSONEncoder`, `JSONDecoder`, `KeychainHelper`)
 //  are themselves `Sendable`. Making the class `Sendable` lets
 //  view-models and tests call API methods synchronously from any
-//  isolation domain — this is what fixes the test failures under
-//  Swift 6 strict concurrency.
+//  isolation domain.
 //
 //  The static `defaultSession` override is `nonisolated(unsafe)`
 //  because it is set exactly once at app launch (in
@@ -60,12 +59,18 @@
 //  "I have verified this access pattern is race-free" — it does not
 //  introduce synchronization, it just asserts the safety.
 //
+//  All private response structs are `nonisolated struct` so their
+//  `Decodable` conformances can satisfy the
+//  `T: Decodable & Sendable` requirement on `perform<T>`. Without
+//  `nonisolated`, Xcode 26's `-default-isolation=MainActor` keeps
+//  the conformances MainActor-isolated even on `Sendable` types.
+//
 
 import Foundation
 
 // MARK: - SynapseAPIError
 
-enum SynapseAPIError: LocalizedError, Equatable, Sendable {
+nonisolated enum SynapseAPIError: LocalizedError, Equatable, Sendable {
     /// No Bearer token in Keychain — caller should show login UI.
     case notAuthenticated
     /// 401 from /login — wrong email or password.
@@ -185,11 +190,7 @@ final class SynapseAPI: Sendable {
     /// On success the token is persisted to the Keychain.
     @discardableResult
     nonisolated func login(email: String, password: String) async throws -> UserInfo {
-        struct Body: Encodable {
-            let email: String
-            let password: String
-        }
-        let body = try encoder.encode(Body(email: email, password: password))
+        let body = try encoder.encode(LoginBody(email: email, password: password))
         var req = try makeRequest(path: "/login", method: "POST", authenticated: false)
         req.httpBody = body
 
@@ -261,11 +262,7 @@ final class SynapseAPI: Sendable {
     /// POST /chat/send — sends a plain text message.
     @discardableResult
     nonisolated func sendMessage(content: String, replyToId: Int? = nil) async throws -> ChatMessage {
-        struct Body: Encodable {
-            let content: String
-            let reply_to_id: Int?
-        }
-        let body = try encoder.encode(Body(content: content, reply_to_id: replyToId))
+        let body = try encoder.encode(SendMessageBody(content: content, reply_to_id: replyToId))
         var req = try makeRequest(path: "/chat/send", method: "POST", authenticated: true)
         req.httpBody = body
         // The /chat/send response spreads the message fields directly,
@@ -498,31 +495,48 @@ final class SynapseAPI: Sendable {
     }
 }
 
+// MARK: - Private request body shapes
+
+// Marked `nonisolated` so the encoder can use them from the nonisolated
+// `SynapseAPI` methods. Without `nonisolated`, the implicit
+// `Encodable` conformance would be MainActor-isolated and the
+// `encoder.encode(...)` call from a nonisolated context would warn.
+
+nonisolated private struct LoginBody: Encodable {
+    let email: String
+    let password: String
+}
+
+nonisolated private struct SendMessageBody: Encodable {
+    let content: String
+    let reply_to_id: Int?
+}
+
 // MARK: - Private response shapes
 
-private struct LoginResponse: Decodable, Sendable {
+nonisolated private struct LoginResponse: Decodable {
     let status: String
     let user: UserInfo
     let token: String
 }
 
-private struct HistoryResponse: Decodable, Sendable {
+nonisolated private struct HistoryResponse: Decodable {
     let messages: [ChatMessage]
     let count: Int
 }
 
-private struct UnreadResponse: Decodable, Sendable {
+nonisolated private struct UnreadResponse: Decodable {
     let agent: Int
     let human: Int
 }
 
-private struct FilesListResponse: Decodable, Sendable {
+nonisolated private struct FilesListResponse: Decodable {
     let files: [RawFile]
 }
 
 /// Raw file shape returned by GET /chat/files/:messageId —
 /// `message_id` is omitted by the backend here.
-private struct RawFile: Decodable, Sendable {
+nonisolated private struct RawFile: Decodable {
     let id: Int
     let filename: String
     let mime_type: String
@@ -531,7 +545,7 @@ private struct RawFile: Decodable, Sendable {
 
 /// Response from POST /chat/upload — the file objects use `size`
 /// and `mime` instead of the standard `file_size` / `mime_type`.
-private struct UploadResponse: Decodable, Sendable {
+nonisolated private struct UploadResponse: Decodable {
     let id: Int
     let role: String
     let content: String
@@ -564,7 +578,7 @@ private struct UploadResponse: Decodable, Sendable {
     }
 }
 
-private struct UploadedFile: Decodable, Sendable {
+nonisolated private struct UploadedFile: Decodable {
     let id: Int
     let filename: String
     let size: Int
@@ -575,7 +589,10 @@ private struct UploadedFile: Decodable, Sendable {
 
 /// Minimal RFC 7578 multipart/form-data builder.
 /// Used by `sendMessageWithFiles` to upload attachments.
-private struct MultipartFormData {
+///
+/// Marked `nonisolated` so its mutating methods can be called from
+/// the nonisolated `sendMessageWithFiles` method of `SynapseAPI`.
+nonisolated private struct MultipartFormData {
     private let boundary: String
     private var body: Data = Data()
 
