@@ -47,6 +47,14 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
   accessibility element with `.isStaticText` trait and announced via
   `accessibilityAddTraits`, so screen readers surface validation errors
   immediately. (Zyklus C — Accessibility, Bug C.5)
+- **Accessibility: Mind Key field labels and chat header combination.**
+  The Settings → Mind Key `SecureField` now has an explicit
+  `accessibilityLabel` ("Mind Key") and `accessibilityHint` ("Your
+  Synapse server API key for memory access"). The ChatView header
+  (brain icon + "Synapse Chat" title + status LED + last-seen text)
+  is now combined into one accessibility element so VoiceOver reads
+  "Synapse Chat, online, last seen 1s ago" in a single swipe instead
+  of four separate elements. (Zyklus C — Accessibility, Bugs C.7-C.8)
 
 ### Fixed
 - **Send button touch target too small (36pt → 44pt).** Apple's Human

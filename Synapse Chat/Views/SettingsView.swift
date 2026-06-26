@@ -74,6 +74,8 @@ struct SettingsView: View {
                         SecureField("Enter Mind Key", text: $mindKeyInput)
                             .autocapitalization(.none)
                             .disableAutocorrection(true)
+                            .accessibilityLabel("Mind Key")
+                            .accessibilityHint("Your Synapse server API key for memory access")
                         Button("Save Mind Key") {
                             let trimmed = mindKeyInput.trimmingCharacters(in: .whitespaces)
                             guard !trimmed.isEmpty else { return }

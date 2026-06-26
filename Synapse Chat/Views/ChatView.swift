@@ -116,6 +116,7 @@ struct ChatView: View {
         HStack(spacing: 6) {
             Image(systemName: "brain.head.profile")
                 .font(.headline)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 4) {
                     Text("Synapse")
@@ -134,6 +135,22 @@ struct ChatView: View {
                 }
             }
         }
+        // Bug C.8: Combine the header into one accessibility element so
+        // VoiceOver reads "Synapse Chat, <status>, last seen <time>" in
+        // a single swipe instead of four separate elements.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(headerAccessibilityLabel)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Combined accessibility label for the chat header.
+    private var headerAccessibilityLabel: String {
+        var parts: [String] = ["Synapse Chat"]
+        if let status = viewModel.chatStatus {
+            parts.append(status.status)  // "online" / "idle" / "offline"
+        }
+        parts.append(lastSeenText)
+        return parts.joined(separator: ", ")
     }
 
     private var lastSeenText: String {

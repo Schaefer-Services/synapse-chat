@@ -124,7 +124,7 @@ struct MessageBubbleView: View {
         // `.contains` so it remains separately actionable.
         .accessibilityElement(children: .contain)
         .accessibilityLabel(bubbleAccessibilityLabel)
-        .accessibilityHint(onReply != nil ? "Long press to reply to this message" : nil)
+        .accessibilityHint("Long press to reply to this message")
     }
 
     // MARK: - Bubble styling
