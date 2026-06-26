@@ -9,6 +9,50 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 
 ## [Unreleased]
 
+### Fixed (Tests)
+- **Edge-case test coverage expanded for model convenience properties.**
+  The convenience properties on `ChatStatus` (`isOnline`, `isIdle`,
+  `isOffline`, `date?`), `UserInfo` (`displayName` with various inputs),
+  `MemoryStats` (`verifiedPercentage` with `total=0`), and `ChatMessage`
+  (`hasQuotedContent` across all 4 combinations of `reply_to_id` and
+  `quoted_content`) had no direct test coverage. These properties are
+  used in UI rendering and are critical for correct display — a
+  regression in any of them would silently break the UI. Added
+  targeted tests for each. (Zyklus F — Tests & Edge-Cases, Bugs F.1-F.4)
+- **LoginRateLimiter boundary tests added.** The existing tests covered
+  the general cooldown behavior but missed the exact boundary
+  conditions: 2 failures (no cooldown), 3 failures (5s cooldown starts),
+  4 failures (still 5s), 5 failures (30s cooldown starts), 7 failures
+  (still 30s), 8 failures (300s cooldown starts). Added tests for each
+  boundary plus `formatDuration` coverage for seconds, minutes, and
+  hours formats. (Zyklus F — Tests & Edge-Cases, Bug F.5)
+- **LanguageCatalog edge-case tests added.** The `option(for:)` lookup
+  with an unknown code (fallback to English), the `codes` array
+  completeness, and the `isRTL` flag for Arabic were untested. Added
+  tests covering all three. (Zyklus F — Tests & Edge-Cases, Bug F.6)
+- **FileDownloadManager.clearCache() test added.** The `clearCache()`
+  method existed but had no test — it was dead code from a test-
+  coverage perspective. Added a test that creates files in the cache
+  directory, calls `clearCache()`, and verifies the directory is
+  removed. (Zyklus F — Tests & Edge-Cases, Bug F.7)
+- **KeychainHelper edge-case tests added.** The `save(token: "")`
+  behavior (which should delete the token), the `hasToken` property
+  after save/load/delete cycles, and the in-memory fallback behavior
+  were untested. Added tests covering all three edge cases.
+  (Zyklus F — Tests & Edge-Cases, Bug F.8)
+- **ChatViewModel.errorMessage coverage for all SynapseAPIError cases.**
+  The `errorMessage(_:)` method only had tests for `.network` sub-cases
+  (offline, timed out). Added tests for `.notFound`, `.rateLimited`,
+  `.fileTooLarge`, `.invalidCredentials`, and `.unauthorized` to ensure
+  every user-facing error path produces a meaningful message.
+  (Zyklus F — Tests & Edge-Cases, Bug F.9)
+- **ChatViewModel.sendFiles with empty array delegates to sendMessage.**
+  The `sendFiles` method has a guard clause that delegates to
+  `sendMessage` when `files.isEmpty`. This code path was untested — a
+  regression that removed the guard would silently break fileless
+  sends. Added a test verifying the delegation. (Zyklus F — Tests &
+  Edge-Cases, Bug F.10)
+
 ### Performance
 - **Memory leak in `ChatViewModel.openFile` fixed.** The `Task` closure
   inside `openFile(_:)` captured `self` strongly. Since `ChatViewModel`

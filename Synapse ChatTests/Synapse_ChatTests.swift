@@ -2214,4 +2214,432 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertEqual(updated.id, original.id, "ID should be preserved")
         XCTAssertEqual(updated.content, original.content, "Content should be preserved")
     }
+
+    // MARK: - Edge-Case Tests (Zyklus F)
+
+    // --- Bug F.1: ChatStatus convenience properties ---
+
+    /// Verifies ChatStatus.isOnline/isIdle/isOffline status matching.
+    func testChatStatusConvenienceProperties() {
+        let online = ChatStatus(
+            status: "online", color: "#4ade80", last_seen: 1000,
+            seconds_ago: 5, text: "5s ago", last_online: nil
+        )
+        XCTAssertTrue(online.isOnline, "online status should be isOnline")
+        XCTAssertFalse(online.isIdle)
+        XCTAssertFalse(online.isOffline)
+
+        let idle = ChatStatus(
+            status: "idle", color: "#facc15", last_seen: 1000,
+            seconds_ago: 120, text: "2m ago", last_online: nil
+        )
+        XCTAssertFalse(idle.isOnline)
+        XCTAssertTrue(idle.isIdle, "idle status should be isIdle")
+        XCTAssertFalse(idle.isOffline)
+
+        let offline = ChatStatus(
+            status: "offline", color: "#ef4444", last_seen: 0,
+            seconds_ago: -1, text: "never", last_online: nil
+        )
+        XCTAssertFalse(offline.isOnline)
+        XCTAssertFalse(offline.isIdle)
+        XCTAssertTrue(offline.isOffline, "offline status should be isOffline")
+    }
+
+    /// Verifies ChatStatus.date? returns nil when last_seen=0.
+    func testChatStatusDateNilWhenLastSeenZero() {
+        let neverSeen = ChatStatus(
+            status: "offline", color: "#ef4444", last_seen: 0,
+            seconds_ago: -1, text: "never", last_online: nil
+        )
+        XCTAssertNil(neverSeen.date, "date should be nil when last_seen is 0")
+
+        let seenRecently = ChatStatus(
+            status: "online", color: "#4ade80", last_seen: 1700000000,
+            seconds_ago: 5, text: "5s ago", last_online: nil
+        )
+        XCTAssertNotNil(seenRecently.date, "date should not be nil when last_seen > 0")
+    }
+
+    // --- Bug F.2: UserInfo.displayName edge cases ---
+
+    /// Verifies UserInfo.displayName falls back to email local part.
+    func testUserInfoDisplayNameFallbackToEmailLocalPart() {
+        // Case 1: display_name is nil → use email local part.
+        let user1 = UserInfo(id: "1", email: "alice@example.com", display_name: nil)
+        XCTAssertEqual(user1.displayName, "alice",
+                       "Should use email local part when display_name is nil")
+
+        // Case 2: display_name is empty string → use email local part.
+        let user2 = UserInfo(id: "2", email: "bob@example.com", display_name: "")
+        XCTAssertEqual(user2.displayName, "bob",
+                       "Should use email local part when display_name is empty")
+
+        // Case 3: display_name is set → use it.
+        let user3 = UserInfo(id: "3", email: "carol@example.com", display_name: "Carol")
+        XCTAssertEqual(user3.displayName, "Carol",
+                       "Should use display_name when set")
+
+        // Case 4: email without @ → return full email.
+        let user4 = UserInfo(id: "4", email: "noat_sign", display_name: nil)
+        XCTAssertEqual(user4.displayName, "noat_sign",
+                       "Should return full email when no @ present")
+    }
+
+    // --- Bug F.3: MemoryStats.verifiedPercentage edge cases ---
+
+    /// Verifies MemoryStats.verifiedPercentage handles total=0 (no
+    /// division by zero) and returns correct percentage.
+    func testMemoryStatsVerifiedPercentage() {
+        // Case 1: total=0 → 0% (no division by zero).
+        let empty = MemoryStats(
+            total: 0, categories: [:], priorities: [:],
+            verified: 0, unverified: 0
+        )
+        XCTAssertEqual(empty.verifiedPercentage, 0,
+                       "Should return 0% when total is 0 (no division by zero)")
+
+        // Case 2: all verified → 100%.
+        let allVerified = MemoryStats(
+            total: 10, categories: [:], priorities: [:],
+            verified: 10, unverified: 0
+        )
+        XCTAssertEqual(allVerified.verifiedPercentage, 100,
+                       "Should return 100% when all are verified")
+
+        // Case 3: half verified → 50%.
+        let halfVerified = MemoryStats(
+            total: 10, categories: [:], priorities: [:],
+            verified: 5, unverified: 5
+        )
+        XCTAssertEqual(halfVerified.verifiedPercentage, 50,
+                       "Should return 50% when half are verified")
+
+        // Case 4: none verified → 0%.
+        let noneVerified = MemoryStats(
+            total: 10, categories: [:], priorities: [:],
+            verified: 0, unverified: 10
+        )
+        XCTAssertEqual(noneVerified.verifiedPercentage, 0,
+                       "Should return 0% when none are verified")
+    }
+
+    // --- Bug F.4: ChatMessage.hasQuotedContent all combinations ---
+
+    /// Verifies hasQuotedContent across all 4 combinations of
+    /// reply_to_id and quoted_content.
+    func testChatMessageHasQuotedContentAllCombinations() {
+        // Case 1: both nil/empty → false (standalone message).
+        let standalone = ChatMessage(
+            id: 1, role: "human", content: "Hello", created_at: 1000,
+            read_at: nil, reply_to_id: nil,
+            quoted_content: nil, quoted_role: nil, files: nil
+        )
+        XCTAssertFalse(standalone.hasQuotedContent,
+                       "Should be false when no reply_to_id and no quoted_content")
+
+        // Case 2: reply_to_id set, quoted_content nil → false (parent deleted).
+        let parentDeleted = ChatMessage(
+            id: 2, role: "agent", content: "Reply", created_at: 1001,
+            read_at: nil, reply_to_id: 1,
+            quoted_content: nil, quoted_role: nil, files: nil
+        )
+        XCTAssertFalse(parentDeleted.hasQuotedContent,
+                       "Should be false when quoted_content is empty (parent deleted)")
+
+        // Case 3: reply_to_id nil, quoted_content set → false (inconsistent).
+        let inconsistent = ChatMessage(
+            id: 3, role: "agent", content: "Msg", created_at: 1002,
+            read_at: nil, reply_to_id: nil,
+            quoted_content: "Some quote", quoted_role: "human", files: nil
+        )
+        XCTAssertFalse(inconsistent.hasQuotedContent,
+                       "Should be false when reply_to_id is nil (inconsistent state)")
+
+        // Case 4: both set → true (normal reply).
+        let reply = ChatMessage(
+            id: 4, role: "agent", content: "Reply", created_at: 1003,
+            read_at: nil, reply_to_id: 1,
+            quoted_content: "Original message", quoted_role: "human", files: nil
+        )
+        XCTAssertTrue(reply.hasQuotedContent,
+                      "Should be true when both reply_to_id and quoted_content are set")
+
+        // Case 5: quoted_content is empty string → false.
+        let emptyQuote = ChatMessage(
+            id: 5, role: "agent", content: "Reply", created_at: 1004,
+            read_at: nil, reply_to_id: 1,
+            quoted_content: "", quoted_role: "human", files: nil
+        )
+        XCTAssertFalse(emptyQuote.hasQuotedContent,
+                       "Should be false when quoted_content is empty string")
+    }
+
+    /// Verifies ChatMessage.isHuman/isAgent role matching.
+    func testChatMessageRoleProperties() {
+        let human = ChatMessage(
+            id: 1, role: "human", content: "Hi", created_at: 1000,
+            read_at: nil, reply_to_id: nil, quoted_content: nil,
+            quoted_role: nil, files: nil
+        )
+        XCTAssertTrue(human.isHuman, "human role should be isHuman")
+        XCTAssertFalse(human.isAgent)
+
+        let agent = ChatMessage(
+            id: 2, role: "agent", content: "Hello", created_at: 1001,
+            read_at: nil, reply_to_id: nil, quoted_content: nil,
+            quoted_role: nil, files: nil
+        )
+        XCTAssertFalse(agent.isHuman)
+        XCTAssertTrue(agent.isAgent, "agent role should be isAgent")
+    }
+
+    // --- Bug F.5: LoginRateLimiter boundary tests ---
+
+    /// Verifies LoginRateLimiter cooldown boundaries at exactly
+    /// 2, 3, 4, 5, 7, and 8 failures.
+    @MainActor
+    func testLoginRateLimiterExactBoundaries() {
+        let limiter = LoginRateLimiter()
+        let email = "boundary-test-\(UUID().uuidString)@example.com"
+
+        // 2 failures → no cooldown.
+        limiter.recordFailure(email: email)
+        limiter.recordFailure(email: email)
+        XCTAssertTrue(limiter.canAttempt(email: email),
+                      "2 failures should not trigger cooldown")
+        XCTAssertEqual(limiter.cooldownRemaining(for: email), 0)
+
+        // 3 failures → 5s cooldown starts.
+        limiter.recordFailure(email: email)
+        XCTAssertFalse(limiter.canAttempt(email: email),
+                       "3 failures should trigger cooldown")
+        let remaining3 = limiter.cooldownRemaining(for: email)
+        XCTAssertTrue(remaining3 > 0 && remaining3 <= 5,
+                      "3 failures should give 5s cooldown (got \(remaining3)s)")
+
+        // 4 failures → still 5s cooldown.
+        limiter.recordSuccess(email: email) // reset
+        for _ in 0..<4 { limiter.recordFailure(email: email) }
+        let remaining4 = limiter.cooldownRemaining(for: email)
+        XCTAssertTrue(remaining4 > 0 && remaining4 <= 5,
+                      "4 failures should give 5s cooldown (got \(remaining4)s)")
+
+        // 5 failures → 30s cooldown starts.
+        limiter.recordSuccess(email: email)
+        for _ in 0..<5 { limiter.recordFailure(email: email) }
+        let remaining5 = limiter.cooldownRemaining(for: email)
+        XCTAssertTrue(remaining5 > 5 && remaining5 <= 30,
+                      "5 failures should give 30s cooldown (got \(remaining5)s)")
+
+        // 7 failures → still 30s cooldown.
+        limiter.recordSuccess(email: email)
+        for _ in 0..<7 { limiter.recordFailure(email: email) }
+        let remaining7 = limiter.cooldownRemaining(for: email)
+        XCTAssertTrue(remaining7 > 5 && remaining7 <= 30,
+                      "7 failures should give 30s cooldown (got \(remaining7)s)")
+
+        // 8 failures → 300s (5min) cooldown starts.
+        limiter.recordSuccess(email: email)
+        for _ in 0..<8 { limiter.recordFailure(email: email) }
+        let remaining8 = limiter.cooldownRemaining(for: email)
+        XCTAssertTrue(remaining8 > 30 && remaining8 <= 300,
+                      "8 failures should give 300s cooldown (got \(remaining8)s)")
+
+        // Clean up.
+        limiter.recordSuccess(email: email)
+    }
+
+    // --- Bug F.6: LanguageCatalog edge cases ---
+
+    /// Verifies LanguageCatalog.option(for:) falls back to English
+    /// for unknown codes.
+    func testLanguageCatalogOptionFallback() {
+        let known = LanguageCatalog.option(for: "de")
+        XCTAssertEqual(known.id, "de")
+        XCTAssertEqual(known.nativeName, "Deutsch")
+
+        let unknown = LanguageCatalog.option(for: "xx")
+        XCTAssertEqual(unknown.id, "en",
+                       "Unknown code should fall back to English")
+        XCTAssertEqual(unknown.nativeName, "English")
+
+        let empty = LanguageCatalog.option(for: "")
+        XCTAssertEqual(empty.id, "en",
+                       "Empty code should fall back to English")
+    }
+
+    /// Verifies LanguageCatalog.codes matches all language IDs.
+    func testLanguageCatalogCodesCompleteness() {
+        XCTAssertEqual(LanguageCatalog.codes.count, LanguageCatalog.all.count,
+                       "codes array should have same count as all")
+        for (index, lang) in LanguageCatalog.all.enumerated() {
+            XCTAssertEqual(LanguageCatalog.codes[index], lang.id,
+                           "codes[\(index)] should match all[\(index)].id")
+        }
+    }
+
+    /// Verifies LanguageCatalog RTL flag is correct for Arabic.
+    func testLanguageCatalogRTLFlag() {
+        let arabic = LanguageCatalog.option(for: "ar")
+        XCTAssertTrue(arabic.isRTL, "Arabic should be RTL")
+
+        let english = LanguageCatalog.option(for: "en")
+        XCTAssertFalse(english.isRTL, "English should not be RTL")
+
+        // Count RTL languages.
+        let rtlCount = LanguageCatalog.all.filter { $0.isRTL }.count
+        XCTAssertEqual(rtlCount, 1, "Only Arabic should be RTL in the catalog")
+    }
+
+    // --- Bug F.7: FileDownloadManager.clearCache() ---
+
+    /// Verifies that clearCache() removes the attachments directory.
+    @MainActor
+    func testFileDownloadManagerClearCache() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "test-jwt")
+        let manager = FileDownloadManager(api: api)
+
+        // Mock handler returns file data.
+        MockURLProtocol.handler = { request in
+            let data = Data("cache-test-content".utf8)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200,
+                                           httpVersion: nil, headerFields: nil)!
+            return (data, response)
+        }
+
+        // Download a file to populate the cache.
+        let file = ChatFile(id: 999, message_id: 1, filename: "cache-test.txt",
+                            mime_type: "text/plain", file_size: 18)
+        let url = try await manager.downloadAndCache(file)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path),
+                      "File should exist after download")
+
+        // Clear the cache.
+        manager.clearCache()
+
+        // The directory (and the file) should no longer exist.
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+        let attachmentsDir = caches.appendingPathComponent("synapse-attachments", isDirectory: true)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: attachmentsDir.path),
+                       "Attachments directory should be removed by clearCache()")
+    }
+
+    // --- Bug F.8: KeychainHelper edge cases ---
+
+    /// Verifies that saving an empty token deletes the existing token.
+    func testKeychainHelperEmptyTokenDeletes() {
+        let keychain = KeychainHelper(
+            service: "synapse-test-edge-\(UUID().uuidString)",
+            key: "auth-token"
+        )
+
+        // Save a real token.
+        keychain.save(token: "real-token-123")
+        XCTAssertEqual(keychain.load(), "real-token-123")
+        XCTAssertTrue(keychain.hasToken)
+
+        // Save empty string → should delete.
+        keychain.save(token: "")
+        XCTAssertNil(keychain.load(), "Empty token should delete the stored value")
+        XCTAssertFalse(keychain.hasToken, "hasToken should be false after empty save")
+    }
+
+    /// Verifies KeychainHelper hasToken after save/load/delete cycles.
+    func testKeychainHelperHasTokenCycles() {
+        let keychain = KeychainHelper(
+            service: "synapse-test-cycle-\(UUID().uuidString)",
+            key: "auth-token"
+        )
+
+        // Initially no token.
+        XCTAssertFalse(keychain.hasToken, "New keychain should have no token")
+
+        // After save → has token.
+        keychain.save(token: "cycle-token")
+        XCTAssertTrue(keychain.hasToken, "Should have token after save")
+
+        // After delete → no token.
+        keychain.delete()
+        XCTAssertFalse(keychain.hasToken, "Should have no token after delete")
+
+        // After re-save → has token again.
+        keychain.save(token: "cycle-token-2")
+        XCTAssertTrue(keychain.hasToken, "Should have token after re-save")
+        XCTAssertEqual(keychain.load(), "cycle-token-2")
+
+        // Clean up.
+        keychain.delete()
+    }
+
+    // --- Bug F.9: ChatViewModel.errorMessage for all SynapseAPIError cases ---
+
+    /// Verifies errorMessage produces meaningful messages for .notFound,
+    /// .rateLimited, .fileTooLarge, .invalidCredentials, and .unauthorized.
+    @MainActor
+    func testErrorMessageForAllSynapseAPIErrorCases() {
+        let vm = ChatViewModel(api: makeMockAPI())
+
+        XCTAssertEqual(vm.errorMessage(SynapseAPIError.notFound),
+                       "Resource not found.",
+                       ".notFound should produce 'Resource not found.'")
+        XCTAssertEqual(vm.errorMessage(SynapseAPIError.rateLimited),
+                       "Too many requests. Please try again in a moment.",
+                       ".rateLimited should produce rate-limit message")
+        XCTAssertEqual(vm.errorMessage(SynapseAPIError.fileTooLarge),
+                       "File too large (max \(SynapseAPI.maxAttachmentMB) MB).",
+                       ".fileTooLarge should mention the limit")
+        XCTAssertEqual(vm.errorMessage(SynapseAPIError.invalidCredentials),
+                       "Invalid email or password.",
+                       ".invalidCredentials should produce credential message")
+        XCTAssertEqual(vm.errorMessage(SynapseAPIError.unauthorized),
+                       "Session expired. Please log in again.",
+                       ".unauthorized should produce session-expired message")
+        XCTAssertEqual(vm.errorMessage(SynapseAPIError.notAuthenticated),
+                       "Not signed in. Please log in again.",
+                       ".notAuthenticated should produce sign-in message")
+        XCTAssertEqual(vm.errorMessage(SynapseAPIError.emailExists),
+                       "An account with this email already exists.",
+                       ".emailExists should produce account-exists message")
+    }
+
+    // --- Bug F.10: sendFiles with empty array delegates to sendMessage ---
+
+    /// Verifies that sendFiles with an empty files array delegates to
+    /// sendMessage (the guard clause at the top of sendFiles).
+    @MainActor
+    func testSendFilesWithEmptyArrayDelegatesToSendMessage() async {
+        let api = makeMockAPI()
+        api.keychain.save(token: "test-jwt")
+        let vm = ChatViewModel(api: api)
+
+        // Track whether the /chat/send endpoint was called.
+        var sendCalled = false
+        MockURLProtocol.handler = { request in
+            if let url = request.url, url.path.hasSuffix("/chat/send") {
+                sendCalled = true
+            }
+            // Return a successful send response.
+            let body: [String: Any] = [
+                "id": 100,
+                "role": "human",
+                "content": "Hello",
+                "created_at": 1000,
+                "read_at": NSNull(),
+                "reply_to_id": NSNull()
+            ]
+            let data = try! JSONSerialization.data(withJSONObject: body)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200,
+                                           httpVersion: nil, headerFields: nil)!
+            return (data, response)
+        }
+
+        // Call sendFiles with empty array — should delegate to sendMessage.
+        await vm.sendFiles("Hello", [])
+        XCTAssertTrue(sendCalled,
+                      "sendFiles with empty array should call /chat/send (delegate to sendMessage)")
+        XCTAssertEqual(vm.messages.count, 1,
+                       "Should have appended the sent message")
+    }
 }
