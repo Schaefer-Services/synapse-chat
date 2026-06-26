@@ -1661,26 +1661,12 @@ final class Synapse_ChatTests: XCTestCase {
         let api = makeMockAPI()
         let pushManager = PushManager(api: api)
 
-        // Simulate a default tap by calling the delegate method directly.
-        // We construct a minimal UNNotificationResponse mock.
-        let content = UNMutableNotificationContent()
-        content.title = "Test"
-        content.body = "Test body"
-        let request = UNNotificationRequest(
-            identifier: "test-id",
-            content: content,
-            trigger: nil
-        )
-        let notification = UNNotification(request: request, date: Date())
-        let response = UNNotificationResponse(
-            notification: notification,
+        // Call the testable action handler directly — UNNotificationResponse
+        // has no public initializer, so we test the extracted logic instead.
+        pushManager.handleNotificationAction(
             actionIdentifier: UNNotificationDefaultActionIdentifier,
-            inputText: nil
-        )
-
-        pushManager.userNotificationCenter(
-            UNUserNotificationCenter.current(),
-            didReceive: response
+            userInfo: [:],
+            typedText: nil
         ) { }
 
         await fulfillment(of: [expectation], timeout: 2.0)

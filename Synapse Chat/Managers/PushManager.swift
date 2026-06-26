@@ -299,16 +299,50 @@ extension PushManager: UNUserNotificationCenterDelegate {
             // Inline reply — extract the typed text and send it.
             if let textResponse = response as? UNTextInputNotificationResponse {
                 let typedText = textResponse.userText
-                let messageId = userInfo["message_id"] as? Int
-                Task {
-                    await self.handleInlineReply(text: typedText, replyToMessageId: messageId)
-                    completionHandler()
-                }
+                handleNotificationAction(
+                    actionIdentifier: PushNotificationConfig.replyActionIdentifier,
+                    userInfo: userInfo,
+                    typedText: typedText,
+                    completionHandler: completionHandler
+                )
                 return
             }
         }
 
-        if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+        handleNotificationAction(
+            actionIdentifier: response.actionIdentifier,
+            userInfo: userInfo,
+            typedText: nil,
+            completionHandler: completionHandler
+        )
+    }
+
+    /// Testable handler for notification actions. Extracted from
+    /// `didReceive` so unit tests can call it without constructing a
+    /// `UNNotificationResponse` (which has no public initializer).
+    ///
+    /// - If the action is the reply action and `typedText` is non-empty,
+    ///   sends the reply via `handleInlineReply`.
+    /// - If the action is the default tap, posts `.synapsePushTapped`.
+    /// - Always calls `completionHandler` when done (possibly async for
+    ///   the reply path).
+    func handleNotificationAction(
+        actionIdentifier: String,
+        userInfo: [AnyHashable: Any],
+        typedText: String?,
+        completionHandler: @escaping () -> Void
+    ) {
+        if actionIdentifier == PushNotificationConfig.replyActionIdentifier {
+            let text = typedText ?? ""
+            let messageId = userInfo["message_id"] as? Int
+            Task {
+                await self.handleInlineReply(text: text, replyToMessageId: messageId)
+                completionHandler()
+            }
+            return
+        }
+
+        if actionIdentifier == UNNotificationDefaultActionIdentifier {
             // Default tap — post a notification for ChatView to observe.
             NotificationCenter.default.post(name: .synapsePushTapped, object: nil)
         }
