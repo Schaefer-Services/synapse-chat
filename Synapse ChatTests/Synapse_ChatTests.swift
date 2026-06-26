@@ -2723,13 +2723,29 @@ final class Synapse_ChatTests: XCTestCase {
     /// Verifies that SynapseAPI passes limit=0 through to the URL
     /// (clamp(0, upperBound: 200) should return 0, not 1).
     /// This was previously a bug where min(max(0, 1), 200) = 1.
+    /// The URL check is done inside the handler to avoid cross-thread
+    /// capture-variable races.
     func testSynapseAPIClampPassesZeroThrough() async throws {
         let api = makeMockAPI()
         api.keychain.save(token: "test-jwt")
 
-        var capturedURL: URL?
+        // Thread-safe flag checked inside the handler (runs on a
+        // background URLSession thread). Using a nonisolated(unsafe)
+        // box avoids the data race that a plain `var capturedURL` would
+        // cause when read from the test thread after `await`.
+        final class FlagBox: @unchecked Sendable {
+            var sawLimitZero = false
+            var sawHistoryEndpoint = false
+        }
+        let flag = FlagBox()
+
         MockURLProtocol.handler = { request in
-            capturedURL = request.url
+            if let url = request.url, url.path.hasSuffix("/chat/history") {
+                flag.sawHistoryEndpoint = true
+                if url.absoluteString.contains("limit=0") {
+                    flag.sawLimitZero = true
+                }
+            }
             let body: [String: Any] = ["messages": [], "count": 0]
             let data = try! JSONSerialization.data(withJSONObject: body)
             let response = HTTPURLResponse(url: request.url!, statusCode: 200,
@@ -2738,8 +2754,10 @@ final class Synapse_ChatTests: XCTestCase {
         }
 
         _ = try await api.getChatHistory(limit: 0)
-        XCTAssertNotNil(capturedURL, "Request should have been made")
-        XCTAssertTrue(capturedURL?.absoluteString.contains("limit=0") ?? false,
+
+        XCTAssertTrue(flag.sawHistoryEndpoint,
+                      "Should have called the /chat/history endpoint")
+        XCTAssertTrue(flag.sawLimitZero,
                       "limit=0 should be passed through to the URL (not clamped to 1)")
     }
 
