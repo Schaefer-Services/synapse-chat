@@ -84,3 +84,33 @@ test:ios:
       - test_output.log
     expire_in: 7 days
     when: always
+
+# -----------------------------------------------------------------------------
+# Build: Override the template's build:ios job to auto-increment the build
+# number before archiving. App Store Connect rejects uploads with a build
+# number that has already been used ("The bundle version must be higher than
+# the previously uploaded version"). We derive a monotonically increasing
+# build number from the Git commit count so every CI build is unique.
+# -----------------------------------------------------------------------------
+build:ios:
+  before_script:
+    - |
+      # Auto-increment CURRENT_PROJECT_VERSION using Git commit count.
+      # This guarantees every build has a unique, always-increasing number.
+      COMMIT_COUNT=$(git rev-list --count HEAD 2>/dev/null || echo "0")
+      # Add a base offset so we don't conflict with previous manual builds (6).
+      BUILD_NUMBER=$((COMMIT_COUNT + 100))
+      echo "Setting CURRENT_PROJECT_VERSION to ${BUILD_NUMBER} (commit count: ${COMMIT_COUNT} + offset 100)"
+
+      # Replace all CURRENT_PROJECT_VERSION occurrences in the pbxproj.
+      # Using sed with a regex that matches the existing assignment.
+      sed -i '' -E "s/CURRENT_PROJECT_VERSION = [0-9]+;/CURRENT_PROJECT_VERSION = ${BUILD_NUMBER};/g" \
+        "Synapse Chat.xcodeproj/project.pbxproj"
+
+      # Verify the replacement worked.
+      NEW_VERSION=$(grep -m1 "CURRENT_PROJECT_VERSION" "Synapse Chat.xcodeproj/project.pbxproj" | sed -E 's/.*CURRENT_PROJECT_VERSION = ([0-9]+);.*/\1/')
+      echo "Verified CURRENT_PROJECT_VERSION is now: ${NEW_VERSION}"
+      if [ "${NEW_VERSION}" != "${BUILD_NUMBER}" ]; then
+        echo "ERROR: Build number replacement failed!"
+        exit 1
+      fi

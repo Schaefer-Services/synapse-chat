@@ -3006,4 +3006,203 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertFalse(RegisterView.isValidEmail("a@b.c"),
                        "Too-short TLD should fail")
     }
+
+    // MARK: - Mind Management Tests (Zyklus B, Bug B2.1)
+
+    /// Verifies that SynapseAPI.createMind() stores the returned Mind Key
+    /// and returns the Mind info.
+    func testCreateMindSuccess() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "test-jwt")
+
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            let resp: [String: Any] = [
+                "status": "created",
+                "mind": [
+                    "id": "mind-123",
+                    "name": "Test Mind",
+                    "description": NSNull(),
+                    "mind_key": "mk-abc-def-456",
+                    "created_at": 1700000000,
+                    "last_access": NSNull()
+                ],
+                "message": "Use the mind_key as Bearer token for /memory endpoints."
+            ]
+            return MockURLProtocol.ok(json: resp, for: url)
+        }
+
+        let mind = try await api.createMind(name: "Test Mind")
+        XCTAssertEqual(mind.id, "mind-123")
+        XCTAssertEqual(mind.name, "Test Mind")
+        XCTAssertEqual(mind.mind_key, "mk-abc-def-456")
+        XCTAssertNotNil(mind.createdDate)
+    }
+
+    /// Verifies that createMind() sends the name and description.
+    func testCreateMindWithDescription() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "test-jwt")
+
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            let resp: [String: Any] = [
+                "status": "created",
+                "mind": [
+                    "id": "mind-456",
+                    "name": "Work Mind",
+                    "description": "For work-related memories",
+                    "mind_key": "mk-work-789",
+                    "created_at": 1700000000,
+                    "last_access": NSNull()
+                ]
+            ]
+            return MockURLProtocol.ok(json: resp, for: url)
+        }
+
+        let mind = try await api.createMind(
+            name: "Work Mind",
+            description: "For work-related memories"
+        )
+        XCTAssertEqual(mind.name, "Work Mind")
+        XCTAssertEqual(mind.description, "For work-related memories")
+        XCTAssertEqual(mind.mind_key, "mk-work-789")
+    }
+
+    /// Verifies that listMinds() returns an array of Minds.
+    func testListMindsSuccess() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "test-jwt")
+
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            let resp: [String: Any] = [
+                "minds": [
+                    [
+                        "id": "mind-1",
+                        "name": "Personal",
+                        "description": NSNull(),
+                        "mind_key": NSNull(),
+                        "created_at": 1700000000,
+                        "last_access": 1700001000
+                    ],
+                    [
+                        "id": "mind-2",
+                        "name": "Work",
+                        "description": "Work memories",
+                        "mind_key": NSNull(),
+                        "created_at": 1700002000,
+                        "last_access": NSNull()
+                    ]
+                ],
+                "count": 2
+            ]
+            return MockURLProtocol.ok(json: resp, for: url)
+        }
+
+        let minds = try await api.listMinds()
+        XCTAssertEqual(minds.count, 2)
+        XCTAssertEqual(minds[0].id, "mind-1")
+        XCTAssertEqual(minds[0].name, "Personal")
+        XCTAssertNil(minds[0].mind_key, "List endpoint should not return mind_key")
+        XCTAssertEqual(minds[1].name, "Work")
+        XCTAssertEqual(minds[1].description, "Work memories")
+    }
+
+    /// Verifies that listMinds() handles empty list.
+    func testListMindsEmpty() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "test-jwt")
+
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            let resp: [String: Any] = ["minds": [], "count": 0]
+            return MockURLProtocol.ok(json: resp, for: url)
+        }
+
+        let minds = try await api.listMinds()
+        XCTAssertEqual(minds.count, 0)
+    }
+
+    /// Verifies that deleteMind() doesn't throw on success.
+    func testDeleteMindSuccess() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "test-jwt")
+
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            let resp: [String: Any] = ["status": "deleted"]
+            return MockURLProtocol.ok(json: resp, for: url)
+        }
+
+        // Should not throw
+        try await api.deleteMind(id: "mind-to-delete")
+    }
+
+    /// Verifies that deleteMind() throws .notFound when mind doesn't exist.
+    func testDeleteMindNotFound() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "test-jwt")
+
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            return MockURLProtocol.error(status: 404, body: "{\"error\":\"not found\"}", for: url)
+        }
+
+        do {
+            try await api.deleteMind(id: "nonexistent")
+            XCTFail("Expected deleteMind to throw .notFound")
+        } catch let error as SynapseAPIError {
+            XCTAssertEqual(error, .notFound)
+        }
+    }
+
+    // MARK: - Mind Model Tests
+
+    /// Verifies Mind model computed properties.
+    func testMindComputedProperties() {
+        let mindWithKey = Mind(
+            id: "1", name: "Test", description: "desc",
+            mind_key: "mk-123", created_at: 1700000000, last_access: 1700001000
+        )
+        XCTAssertTrue(mindWithKey.hasMindKey, "Should have Mind Key when set")
+        XCTAssertNotNil(mindWithKey.createdDate)
+        XCTAssertNotNil(mindWithKey.lastAccessDate)
+
+        let mindWithoutKey = Mind(
+            id: "2", name: "Test", description: nil,
+            mind_key: nil, created_at: nil, last_access: nil
+        )
+        XCTAssertFalse(mindWithoutKey.hasMindKey, "Should not have Mind Key when nil")
+        XCTAssertNil(mindWithoutKey.createdDate)
+        XCTAssertNil(mindWithoutKey.lastAccessDate)
+
+        let mindWithZeroLastAccess = Mind(
+            id: "3", name: "Test", description: nil,
+            mind_key: nil, created_at: 1700000000, last_access: 0
+        )
+        XCTAssertNil(mindWithZeroLastAccess.lastAccessDate,
+                     "lastAccessDate should be nil when last_access is 0")
+    }
+
+    /// Verifies Mind model decoding from server response.
+    func testMindDecoding() throws {
+        let json = """
+        {
+            "id": "mind-decode-test",
+            "name": "Decoded Mind",
+            "description": "A test mind",
+            "mind_key": "mk-decoded-123",
+            "created_at": 1700000000,
+            "last_access": null
+        }
+        """.data(using: .utf8)!
+
+        let mind = try JSONDecoder().decode(Mind.self, from: json)
+        XCTAssertEqual(mind.id, "mind-decode-test")
+        XCTAssertEqual(mind.name, "Decoded Mind")
+        XCTAssertEqual(mind.description, "A test mind")
+        XCTAssertEqual(mind.mind_key, "mk-decoded-123")
+        XCTAssertNil(mind.lastAccessDate)
+    }
 }

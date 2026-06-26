@@ -53,8 +53,19 @@ struct SettingsView: View {
                 // MARK: - Mind Key (Bug B.5 — Power-User feature)
                 Section(
                     header: Text("Mind Key"),
-                    footer: Text("The Mind Key unlocks memory browsing, search, and verification. Find it in your Synapse server settings.")
+                    footer: Text("The Mind Key unlocks memory browsing, search, and verification. Create a new Mind or find the key in your Synapse server settings.")
                 ) {
+                    // B2.1: Link to Mind Management
+                    NavigationLink {
+                        MindManagementView()
+                            .environmentObject(auth)
+                    } label: {
+                        HStack {
+                            Image(systemName: "brain")
+                            Text("Manage Minds")
+                        }
+                    }
+                    .accessibilityHint("Create, list, and delete Minds")
                     if hasMindKey {
                         HStack {
                             Image(systemName: "checkmark.circle.fill")

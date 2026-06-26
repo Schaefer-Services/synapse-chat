@@ -9,6 +9,52 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 
 ## [Unreleased]
 
+### Fixed
+- **CI build number auto-increment for TestFlight uploads.** The
+  `build:ios` job had been failing since pipeline 2631114238 with
+  "The bundle version must be higher than the previously uploaded
+  version: '6'". App Store Connect rejects uploads with a build number
+  that has already been used. The `CURRENT_PROJECT_VERSION` in
+  `project.pbxproj` was hardcoded to `6` and never incremented. Added
+  a `before_script` step to the `build:ios` job that auto-increments
+  the build number using a monotonically increasing value derived from
+  the Git commit count (`git rev-list --count HEAD`). This ensures
+  every CI build gets a unique, always-increasing build number without
+  requiring manual version bumps. The marketing version (1.0) stays
+  unchanged. (Zyklus B — CI fix, previously blocking issue)
+
+### Added
+- **Mind management screen (create, list, delete).** The app previously
+  had no way to create or manage Minds — the user had to use the web UI
+  or the API directly. This was a critical gap in the power-user journey:
+  without a Mind, there is no Mind Key, and the entire Memory Browser
+  is inaccessible. Added a `MindManagementView` reachable from Settings
+  → "Manage Minds" that provides:
+  - A list of all the user's Minds with name, description, and creation
+    date.
+  - A "Create Mind" sheet that calls `POST /minds` and shows the
+    returned Mind Key prominently with a "Copy to Clipboard" button.
+  - A "Use this Mind & Close" button that sets the Mind Key as active
+    for the Memory Browser.
+  - A "Delete Mind" action with a confirmation dialog (irreversible —
+    deletes the Mind and ALL its memories).
+  - An empty state with a "Create your first Mind" call-to-action.
+  - Pull-to-refresh and error states.
+  This closes the onboarding loop: Register → Create Mind → Get Mind Key
+  → Browse Memories, all without leaving the app. (Zyklus B — Power-User,
+  Bug B2.1)
+- **`SynapseAPI.createMind(name:description:)` method.** Calls
+  `POST /minds` with `{name, description?}`. Returns the created `Mind`
+  including its `mind_key`. (Zyklus B — Power-User infrastructure)
+- **`SynapseAPI.listMinds()` method.** Calls `GET /minds`. Returns all
+  Minds owned by the current user. (Zyklus B — Power-User infrastructure)
+- **`SynapseAPI.deleteMind(id:)` method.** Calls `DELETE /minds/:id`.
+  Irreversible. (Zyklus B — Power-User infrastructure)
+- **`Mind` model.** Codable struct with `id`, `name`, `description?`,
+  `mind_key?`, `created_at?`, `last_access?`. Includes computed
+  properties `createdDate`, `lastAccessDate`, and `hasMindKey`.
+  (Zyklus B — Power-User infrastructure)
+
 ### Added
 - **Native registration screen.** The app previously had no registration
   flow — users had to visit `https://synapse.schaefer.zone` in a browser

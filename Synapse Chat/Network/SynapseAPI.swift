@@ -539,6 +539,41 @@ final class SynapseAPI: Sendable {
         return try await perform(req)
     }
 
+    // MARK: - Mind management (Zyklus B, Bug B2.1)
+
+    /// POST /minds — creates a new Mind and returns its Mind Key.
+    ///
+    /// The Mind Key is the credential used for `/memory/*` and `/chat/reply`
+    /// endpoints. The user should copy it immediately after creation — the
+    /// list endpoint may not return the full key.
+    @discardableResult
+    nonisolated func createMind(name: String, description: String? = nil) async throws -> Mind {
+        struct Body: Encodable {
+            let name: String
+            let description: String?
+        }
+        let body = try encoder.encode(Body(name: name, description: description))
+        var req = try makeRequest(path: "/minds", method: "POST", authenticated: true)
+        req.httpBody = body
+
+        let resp: CreateMindResponse = try await perform(req)
+        return resp.mind
+    }
+
+    /// GET /minds — lists all Minds owned by the current user.
+    nonisolated func listMinds() async throws -> [Mind] {
+        let req = try makeRequest(path: "/minds", method: "GET", authenticated: true)
+        let resp: ListMindsResponse = try await perform(req)
+        return resp.minds
+    }
+
+    /// DELETE /minds/:id — deletes a Mind and all its memories.
+    /// This is irreversible.
+    nonisolated func deleteMind(id: String) async throws {
+        let req = try makeRequest(path: "/minds/\(id)", method: "DELETE", authenticated: true)
+        _ = try await performRaw(req)
+    }
+
     // MARK: - Internals
 
     /// Builds a URLRequest with Bearer header (when `authenticated`).
