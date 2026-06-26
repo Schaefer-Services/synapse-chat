@@ -47,8 +47,8 @@
 "chat.empty_desc" = "Sende unten eine Nachricht, um die Konversation mit deiner KI zu starten.";
 "chat.thinking" = "Synapse denkt nach…";
 "chat.refresh" = "Chat aktualisieren";
-"reply.you" = "Antwort an dich";
-"reply.ai" = "Antwort an KI";
+"reply.you" = "Antwort von dir";
+"reply.ai" = "Antwort von KI";
 "file.open" = "Datei öffnen";
 "common.ok" = "OK";
 "common.sign_out" = "Abmelden";

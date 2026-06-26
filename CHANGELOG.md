@@ -10,6 +10,14 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 ## [Unreleased]
 
 ### Fixed
+- **German localization: `reply.you` and `reply.ai` use „von" (from) instead
+  of „an" (to).** The labels appear under each message as sender labels
+  (e.g. „Antwort von KI" under the AI's response). The previous „Antwort an
+  KI" (Reply to AI) was semantically wrong — the label indicates who the
+  response is *from*, not who it is *to*. Same fix applied to `reply.you`:
+  „Antwort an dich" → „Antwort von dir". The other 19 languages still use
+  the untranslated English strings („Replying to You" / „Replying to AI")
+  — that's a separate translation task for a future cycle.
 - **Bumped `CURRENT_PROJECT_VERSION` from 1 to 4.** The previous CI upload
   to TestFlight succeeded as build 3, but the project file still declared
   `CURRENT_PROJECT_VERSION = 1`. App Store Connect rejects re-uploads of
