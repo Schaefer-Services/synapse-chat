@@ -313,12 +313,19 @@ struct ChatView: View {
                 } label: {
                     Image(systemName: "paperclip")
                         .font(.title3)
+                        // Bug C.3: Ensure minimum 44pt touch target per
+                        // Apple HIG. The icon itself is smaller, but the
+                        // tappable area must meet the accessibility minimum.
+                        .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Attach file")
+                .accessibilityHint("Attach a file to your message")
+                .accessibilityValue(viewModel.isSending ? "Disabled, sending in progress" : "")
                 .disabled(viewModel.isSending)
 
                 TextField("Message the AI…", text: $draftText)
+                    .font(.body)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(Color.appSecondaryBackground)
@@ -347,12 +354,17 @@ struct ChatView: View {
                     Image(systemName: "paperplane.fill")
                         .font(.title3)
                         .foregroundColor(canSend ? .white : .secondary)
-                        .frame(width: 36, height: 36)
+                        // Bug C.1: 36pt → 44pt to meet Apple HIG minimum
+                        // touch target. The icon is centered within the
+                        // larger frame for visual balance.
+                        .frame(width: 44, height: 44)
                         .background(canSend ? Color.accentColor : Color.appSecondaryBackground)
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Send message")
+                .accessibilityHint("Sends your message to the AI")
+                .accessibilityValue(canSend ? "" : "Disabled, enter text first")
                 .accessibilityIdentifier("chat.send")
                 .disabled(!canSend)
             }
@@ -471,24 +483,41 @@ private struct FileDownloadOverlay: View {
 
 private struct TypingDotsView: View {
     @State private var phase: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(0..<3, id: \.self) { i in
-                Circle()
-                    .fill(Color.secondary)
-                    .frame(width: 6, height: 6)
-                    .scaleEffect(scale(for: i))
-                    .animation(
-                        .easeInOut(duration: 0.6)
-                            .repeatForever()
-                            .delay(Double(i) * 0.18),
-                        value: phase
-                    )
+        if reduceMotion {
+            // Bug C.2: When Reduce Motion is enabled, show a static
+            // three-dot indicator without the perpetual animation.
+            // This prevents discomfort for users with motion sensitivity.
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { _ in
+                    Circle()
+                        .fill(Color.secondary)
+                        .frame(width: 6, height: 6)
+                }
             }
+            .padding(.leading, 12)
+            .accessibilityLabel("AI is thinking")
+        } else {
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { i in
+                    Circle()
+                        .fill(Color.secondary)
+                        .frame(width: 6, height: 6)
+                        .scaleEffect(scale(for: i))
+                        .animation(
+                            .easeInOut(duration: 0.6)
+                                .repeatForever()
+                                .delay(Double(i) * 0.18),
+                            value: phase
+                        )
+                }
+            }
+            .padding(.leading, 12)
+            .onAppear { phase = 1 }
+            .accessibilityLabel("AI is thinking")
         }
-        .padding(.leading, 12)
-        .onAppear { phase = 1 }
     }
 
     private func scale(for index: Int) -> CGFloat {

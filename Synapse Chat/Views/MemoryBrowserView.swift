@@ -273,6 +273,7 @@ private struct MemoryRowView: View {
                 Image(systemName: memory.categoryIcon)
                     .font(.caption)
                     .foregroundColor(.accentColor)
+                    .accessibilityHidden(true)
                 if let category = memory.category {
                     Text(category.capitalized)
                         .font(.caption)
@@ -289,6 +290,7 @@ private struct MemoryRowView: View {
                     Image(systemName: "checkmark.seal.fill")
                         .font(.caption)
                         .foregroundColor(.green)
+                        .accessibilityHidden(true)
                 }
             }
             Text(memory.content)
@@ -308,9 +310,32 @@ private struct MemoryRowView: View {
                         }
                     }
                 }
+                .accessibilityHidden(true)
             }
         }
         .padding(.vertical, 4)
+        // Bug C.4: Combined accessibility label so VoiceOver users get
+        // the full context in one swipe, without navigating sub-elements.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(memoryRowAccessibilityLabel)
+        .accessibilityHint("Double tap to see full details")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// Builds a combined accessibility label for VoiceOver.
+    private var memoryRowAccessibilityLabel: String {
+        var parts: [String] = ["Memory"]
+        // Include a truncated content preview.
+        let preview = memory.content.prefix(100)
+        parts.append(String(preview))
+        if let category = memory.category {
+            parts.append("Category: \(category.capitalized)")
+        }
+        if let confidence = memory.confidenceLabel {
+            parts.append("Confidence: \(confidence)")
+        }
+        parts.append(memory.isVerified ? "Verified" : "Not verified")
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -392,9 +417,14 @@ private struct MemoryDetailView: View {
                             Spacer()
                         }
                         .padding(.vertical, 8)
+                        .frame(minHeight: 44) // Bug C.1: minimum touch target
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(memory.isVerified ? .red : .green)
+                    .accessibilityLabel(memory.isVerified ? "Revoke verification" : "Mark as verified")
+                    .accessibilityHint(memory.isVerified
+                        ? "Removes human verification from this memory"
+                        : "Marks this memory as human-verified")
                 }
                 .padding(20)
             }

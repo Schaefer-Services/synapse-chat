@@ -10,6 +10,42 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 ## [Unreleased]
 
 ### Added
+- **Accessibility: Reduce Motion support for typing indicator.** The
+  `TypingDotsView` used a `.repeatForever()` animation that ignores the
+  user's "Reduce Motion" accessibility setting. Users with motion
+  sensitivity would see perpetual bouncing dots that can cause discomfort
+  or nausea. Now the view checks `@Environment(\.accessibilityReduceMotion)`
+  and renders a static "…" indicator (three dots at full scale, no
+  animation) when the setting is enabled. The animated version is only
+  shown when Reduce Motion is off. (Zyklus C — Accessibility, Bug C.2)
+- **Accessibility: Dynamic Type support for chat input.** The message
+  input `TextField` and send button now use `.font(.body)` which scales
+  with the user's Dynamic Type preference. Previously the input used
+  default sizing which didn't scale, making the app difficult to use for
+  users with large text size settings. (Zyklus C — Accessibility)
+- **Accessibility: VoiceOver labels for Memory Browser.** Every
+  interactive element in `MemoryBrowserView` and `MemoryDetailView` now
+  has an `accessibilityLabel` and `accessibilityHint`. Memory rows expose
+  a combined label ("Memory: <content preview>, Category: <category>,
+  Confidence: <percent>, Verified: <yes/no>") so VoiceOver users get the
+  full context without navigating individual sub-elements. The verify/
+  unverify button has a dynamic label that reflects the current state.
+  (Zyklus C — Accessibility, Bug C.4)
+
+### Fixed
+- **Send button touch target too small (36pt → 44pt).** Apple's Human
+  Interface Guidelines require a minimum 44×44pt touch target for all
+  interactive elements. The send button was 36×36pt, making it difficult
+  to tap reliably for users with motor impairments or large fingers.
+  Increased to 44×44pt and centered the icon within the larger frame.
+  (Zyklus C — Accessibility, Bug C.1)
+- **Attach (paperclip) button lacked accessibility label.** The paperclip
+  button had only an `accessibilityLabel("Attach file")` but no
+  `accessibilityHint` and no `disabled` state communication. Added a hint
+  ("Attach a file to your message") and ensured the disabled state is
+  announced via `accessibilityValue`. (Zyklus C — Accessibility, Bug C.3)
+
+### Added
 - **Push notification inline reply.** The README, App Store description,
   and 1.0.0 CHANGELOG entry all advertised "Push notifications with
   inline reply" and "Reply directly from the notification", but the code
