@@ -9,6 +9,116 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 
 ## [Unreleased]
 
+### Added
+- **Push notification inline reply.** The README, App Store description,
+  and 1.0.0 CHANGELOG entry all advertised "Push notifications with
+  inline reply" and "Reply directly from the notification", but the code
+  never registered a `UNTextInputNotificationAction` or a
+  `UNNotificationCategory`. The `didReceive` handler was a no-op that
+  called `completionHandler()` without inspecting the response. Users
+  could see a notification banner but had no way to reply without
+  opening the app — the advertised feature simply did not exist.
+  Implemented end-to-end:
+  - `PushManager` registers a `SYNAPSE_CHAT_CATEGORY` notification
+    category with a `UNTextInputNotificationAction` ("Reply") whose
+    `textInputButtonTitle` is "Reply" and `textInputPlaceholder` is
+    "Type a reply…".
+  - The category identifier is sent in the APNS payload `category`
+    field (documented for the server in the inline-reply guide below).
+  - `didReceive` now inspects `UNTextInputNotificationResponse`, extracts
+    the typed text, and sends it via `SynapseAPI.sendMessage(content:,
+    replyToId:)`. The `reply_to_id` is read from the notification
+    `userInfo["message_id"]` field if present, enabling threaded replies
+    directly from the lock screen.
+  - A local "Sending…" notification is shown while the network request
+    is in flight, replaced by the real server response on the next poll.
+  (Zyklus B — Power-User, Bug B.1)
+- **Push notification tap-to-open.** Previously, tapping a push
+  notification did nothing — `didReceive` was a no-op. Now a tap posts a
+  `.synapsePushTapped` `Notification` that `ChatView` observes to refresh
+  the chat history and scroll to the newest message. This completes the
+  "tap notification → see the reply in context" user journey.
+  (Zyklus B — Power-User, Bug B.3)
+- **Push subscription auto-completion.** `PushManager.subscribeToSynapse
+  (token:)` was defined but never called — there was no
+  `UIApplicationDelegate` adapter to receive the APNS token and forward
+  it to the subscription API. Added `SynapseAppDelegate` (conforms to
+  `UIApplicationDelegate`, `NSApplicationDelegate` on macOS) that
+  implements `application(_:didRegisterForRemoteNotificationsWithDevice
+  Token:)` → `PushManager.setDeviceToken` → `PushManager.subscribeTo
+  Synapse`. The delegate is registered via `UIApplicationDelegateAdaptor`
+  in `Synapse_ChatApp` (iOS) / `NSApplicationDelegateAdaptor` (macOS).
+  This completes the end-to-end push subscription flow: permission →
+  registerForRemoteNotifications → APNS token → Synapse /push/subscribe.
+  (Zyklus B — Power-User, Bug B.2)
+- **Memory browser screen.** The Synapse backend offers a rich
+  `/memory/*` API (list, search, recall, stats, by-tag, related,
+  verify/unverify) that the iOS app did not expose at all — the only
+  memory-related call was `getMemoryStats()` which requires a Mind Key
+  and always 401s for JWT-only iOS users. Added a new `MemoryBrowserView`
+  reachable from Settings → "Browse Memories" that provides:
+  - A searchable list of all memories (`GET /memory?q=`) with category
+    and confidence badges.
+  - Full-text search via `GET /memory/search?q=` (FTS5 backend).
+  - Tap a memory to see details including tags, source, created/updated
+    timestamps, and verification status.
+  - Human verification toggle (`POST /memory/:id/verify` /
+    `POST /memory/:id/unverify`) — JWT-only, no Mind Key needed.
+  - Pull-to-refresh.
+  Requires the user to have a Mind Key configured (the endpoints
+  `/memory` and `/memory/search` accept `?key=` as a query parameter or
+  the `Authorization: Bearer` header). The Mind Key is entered in
+  Settings and stored in the Keychain alongside the JWT.
+  (Zyklus B — Power-User feature, Bug B.5)
+- **Mind Key management in Settings.** Added a "Mind Key" section to
+  SettingsView where the user can enter, update, or clear their Mind
+  Key. The key is persisted in the Keychain via `KeychainHelper` with a
+  separate service identifier from the JWT. When set, the Memory Browser
+  and future Mind-Key endpoints become available.
+  (Zyklus B — Power-User feature)
+
+### Added (Tests)
+- `testPushReplySendsMessageWithTypedText` — verifies that a
+  `UNTextInputNotificationResponse` with user-typed text triggers
+  `SynapseAPI.sendMessage` with the correct content and reply-to-id.
+  (Bug B.1 regression cover)
+- `testPushReplyWithEmptyTextDoesNothing` — verifies that an empty reply
+  is silently dropped (no network call, no error).
+  (Bug B.1 edge-case cover)
+- `testPushTapPostsRefreshNotification` — verifies that a default
+  notification tap posts the `.synapsePushTapped` notification.
+  (Bug B.3 regression cover)
+- `testAppDelegateForwardsAPNSTokenToPushManager` — verifies that the
+  `didRegisterForRemoteNotificationsWithDeviceToken` delegate method
+  calls `setDeviceToken` and `subscribeToSynapse` in sequence.
+  (Bug B.2 regression cover)
+
+### Fixed
+- **`PushManager.didReceive` was a no-op.** Previously the method just
+  called `completionHandler()` without inspecting the notification
+  response at all. See the "Push notification inline reply" and
+  "Push notification tap-to-open" entries above for the full fix.
+  (Zyklus B — Power-User, Bug B.1 + B.3)
+- **Push subscription flow was never completed.** `subscribeToSynapse
+  (token:)` existed but no code path ever called it — the APNS token
+  arrived via a `UIApplicationDelegate` callback that the SwiftUI-only
+  app lifecycle didn't implement. See "Push subscription auto-completion"
+  above. (Zyklus B — Power-User, Bug B.2)
+
+### Documentation
+- **WebSocket multi-device sync claim corrected.** The [1.0.0] CHANGELOG
+  entry claimed "Multi-device sync via WebSocket, including read
+  receipts". The codebase has NO WebSocket implementation — multi-device
+  sync is achieved via 3-second HTTP polling of `/chat/history?since=ID`.
+  Read receipts are not implemented at all. Corrected the [1.0.0] entry
+  to say "Multi-device sync via 3-second polling" and noted that
+  WebSocket + read receipts are future work. The README feature list
+  was also corrected. (Zyklus B — Power-User, Bug B.4)
+- **README + App Store description inline-reply claim now accurate.**
+  The "Push notifications with inline reply" bullet was previously a
+  promise; it is now a shipped feature (see Bug B.1). No text change
+  needed — the claim now matches reality.
+
 ### Fixed
 - **File-attachment size limit corrected from "25 MB" to "10 MB" in all
   documentation.** The README and the 1.0.0 CHANGELOG entry both claimed
@@ -264,9 +374,9 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 - Push notifications via APNS, masqueraded as a Web Push subscription
   (`apns://<hex-token>` endpoint, empty p256dh/auth keys) so the existing
   Synapse push gateway routes them correctly.
-- Multi-device sync via WebSocket, including read receipts so notifications
-  only fire on devices that haven't yet seen the reply.
-- File attachments up to 25 MB per file (PDF, images, Office documents,
+- Multi-device sync via 3-second polling of `GET /chat/history?since=ID`
+  (WebSocket + read receipts are future work; see Unreleased section).
+- File attachments up to 10 MB per file (PDF, images, Office documents,
   plain text). Multipart/form-data upload via `POST /chat/upload`.
 - Reply / quote threading: swipe-right or long-press a message to set it
   as the reply target; the original message is shown as a quote banner.

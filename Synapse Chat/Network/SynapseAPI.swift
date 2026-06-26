@@ -196,13 +196,15 @@ final class SynapseAPI: Sendable {
     nonisolated init(
         baseURL: URL = SynapseAPI.productionBaseURL,
         session: URLSession? = nil,
-        keychain: KeychainHelper = .shared
+        keychain: KeychainHelper = .shared,
+        mindKeychain: KeychainHelper = KeychainHelper(service: "synapse-chat", key: "mind-key")
     ) {
         self.baseURL = baseURL
         // Fall back to the class-level default so UI tests can swap the
         // session globally without each caller knowing about it.
         self.session = session ?? SynapseAPI.defaultSession
         self.keychain = keychain
+        self.mindKeychain = mindKeychain
     }
 
     // MARK: - Auth
@@ -422,6 +424,90 @@ final class SynapseAPI: Sendable {
         // The backend returns `{ ...stats, _meta: {...} }`. We decode only
         // the stats fields and ignore `_meta` via the implicit
         // "extra keys are ignored" behavior of Codable.
+        return try await perform(req)
+    }
+
+    // MARK: - Memory browsing (Bug B.5 — Power-User feature)
+
+    /// The Mind Key used for `/memory/*` endpoints that require it.
+    /// When set, it's sent as `?key=<mindKey>` query parameter on every
+    /// memory request (the backend also accepts it as a Bearer token,
+    /// but the query form is simpler and avoids clobbering the JWT auth
+    /// header).
+    ///
+    /// Stored in a separate KeychainHelper instance from the JWT so both
+    /// can coexist. `nil` means no Mind Key is configured — memory
+    /// endpoints that require one will return `.unauthorized`.
+    nonisolated private let mindKeychain: KeychainHelper
+
+    /// Convenience: the currently stored Mind Key, or `nil`.
+    nonisolated var mindKey: String? {
+        let key = mindKeychain.load()
+        return (key?.isEmpty == false) ? key : nil
+    }
+
+    /// Stores or clears the Mind Key. An empty string clears it.
+    nonisolated func setMindKey(_ key: String) {
+        mindKeychain.save(token: key)
+    }
+
+    /// True when a non-empty Mind Key is configured.
+    nonisolated var hasMindKey: Bool {
+        mindKeychain.hasToken
+    }
+
+    /// Builds a memory-endpoint path with the Mind Key appended as a
+    /// `?key=` query parameter if one is configured.
+    private nonisolated func memoryPath(_ basePath: String, extraQuery: String? = nil) -> String {
+        var parts: [String] = []
+        if let mk = mindKey, !mk.isEmpty {
+            parts.append("key=\(mk)")
+        }
+        if let extra = extraQuery {
+            parts.append(extra)
+        }
+        if parts.isEmpty {
+            return basePath
+        }
+        let separator = basePath.contains("?") ? "&" : "?"
+        return basePath + separator + parts.joined(separator: "&")
+    }
+
+    /// GET /memory — list all memories, optionally filtered by category.
+    /// Returns a paginated list. Requires a Mind Key.
+    nonisolated func listMemories(limit: Int = 50, offset: Int = 0) async throws -> [MemoryEntry] {
+        let query = "limit=\(limit)&offset=\(offset)"
+        let path = memoryPath("/memory", extraQuery: query)
+        let req = try makeRequest(path: path, method: "GET", authenticated: true)
+        let resp: MemoryListResponse = try await perform(req)
+        return resp.memories
+    }
+
+    /// GET /memory/search?q=... — full-text search (FTS5).
+    /// Requires a Mind Key.
+    nonisolated func searchMemories(query: String) async throws -> [MemoryEntry] {
+        let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        let path = memoryPath("/memory/search", extraQuery: "q=\(encoded)")
+        let req = try makeRequest(path: path, method: "GET", authenticated: true)
+        let resp: MemoryListResponse = try await perform(req)
+        return resp.memories
+    }
+
+    /// POST /memory/:id/verify — mark a memory as human-verified.
+    /// JWT-only (no Mind Key needed for this endpoint).
+    @discardableResult
+    nonisolated func verifyMemory(id: String) async throws -> MemoryEntry {
+        var req = try makeRequest(path: "/memory/\(id)/verify", method: "POST", authenticated: true)
+        req.httpBody = Data()
+        return try await perform(req)
+    }
+
+    /// POST /memory/:id/unverify — revoke human verification.
+    /// JWT-only (no Mind Key needed for this endpoint).
+    @discardableResult
+    nonisolated func unverifyMemory(id: String) async throws -> MemoryEntry {
+        var req = try makeRequest(path: "/memory/\(id)/unverify", method: "POST", authenticated: true)
+        req.httpBody = Data()
         return try await perform(req)
     }
 

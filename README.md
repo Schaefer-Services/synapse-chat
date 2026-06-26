@@ -109,9 +109,9 @@ service layer for networking and persistence.
                                │ uses
 ┌──────────────────────────────▼──────────────────────────┐
 │                    Services (actors)                      │
-│  APIClient · PushService · WebSocketClient · KeychainStore│
+│  APIClient · PushService · PollingClient · KeychainStore   │
 └──────────────────────────────┬──────────────────────────┘
-                               │ HTTPS / WSS
+                               │ HTTPS
 ┌──────────────────────────────▼──────────────────────────┐
 │                     Synapse Server                        │
 │            (https://synapse.schaefer.zone)                │
@@ -133,12 +133,13 @@ service layer for networking and persistence.
 |--------------------------------------------|-------------------------------------------------|
 | `Synapse_ChatApp.swift`                    | App entry point, scene wiring.                  |
 | `ContentView.swift`                        | Root view router (logged-in vs. login).         |
-| `Services/APIClient.swift`                 | REST client (login, chat, push registration).   |
-| `Services/WebSocketClient.swift`           | Real-time chat streaming.                       |
-| `Services/PushService.swift`               | APNs token registration.                        |
-| `Services/KeychainStore.swift`             | Secure token storage.                           |
-| `ViewModels/AuthViewModel.swift`           | Login state.                                    |
-| `ViewModels/ChatViewModel.swift`           | Message list + send + reply.                    |
+| `Network/SynapseAPI.swift`                 | REST client (login, chat, push, files, memory). |
+| `Network/KeychainHelper.swift`             | Secure token + Mind Key storage.                |
+| `Managers/AuthManager.swift`               | Login state, session restore, token persistence.|
+| `Managers/PushManager.swift`               | APNs registration, inline reply, push tap.      |
+| `Managers/FileDownloadManager.swift`       | Attachment download + caching for preview.      |
+| `ViewModels/ChatViewModel.swift`           | Message list, send, reply, 3-second polling.    |
+| `ViewModels/SettingsViewModel.swift`        | Theme, language, push settings persistence.     |
 | `Resources/{lang}.lproj/Localizable.strings`| UI strings per language.                       |
 
 ---
@@ -253,7 +254,8 @@ See `documentation/aso/xcode-settings-checklist.md` for the full template.
 
 ## API
 
-Synapse Chat consumes the Synapse REST + WebSocket API. Endpoints used:
+Synapse Chat consumes the Synapse REST API. Multi-device sync is achieved
+via 3-second polling of `/chat/history?since=ID`. Endpoints used:
 
 ### Authentication
 

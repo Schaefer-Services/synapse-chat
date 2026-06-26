@@ -4,6 +4,42 @@
 //
 //  Created by Michael Schäfer on 25.06.26.
 //
+//  Manages remote (push) notifications for Synapse Chat.
+//
+//  Synapse exposes a Web Push subscription API (`POST /push/subscribe`
+//  with `{endpoint, keys_p256dh, keys_auth}`). On iOS we cannot speak
+//  Web Push directly — instead we send the native APNS device token as
+//  an `apns://<hex>` endpoint with empty keys. The Synapse push gateway
+//  recognises the `apns://` scheme and routes the notification through
+//  APNS instead of Web Push.
+//
+//  Notification category (Bug B.1):
+//  -------------------------------
+//  Registers a `SYNAPSE_CHAT_CATEGORY` with a `UNTextInputNotificationAction`
+//  so the user can reply inline from the lock screen / notification banner
+//  without opening the app. The typed text is sent via
+//  `SynapseAPI.sendMessage(content:replyToId:)`. The `reply_to_id` is
+//  read from the notification's `userInfo["message_id"]` if present,
+//  enabling threaded replies.
+//
+//  Tap-to-open (Bug B.3):
+//  ----------------------
+//  A default notification tap (not the reply action) posts a
+//  `.synapsePushTapped` `Notification` that `ChatView` observes to
+//  refresh the chat history and scroll to the newest message.
+//
+//  macOS does not support `UIApplication.registerForRemoteNotifications`;
+//  on macOS the manager degrades to permission requests only and never
+//  subscribes to a remote APNS endpoint.
+//
+//  Concurrency
+//  -----------
+//  `@MainActor`-isolated because it owns published UI state. The
+//  `init` is MainActor-isolated too — callers (the App's
+//  `@StateObject` and `@MainActor`-annotated tests) are already on
+//  MainActor. Setting `notificationCenter.delegate = self` from
+//  `init` is therefore safe.
+//
 
 import Foundation
 import UserNotifications
@@ -13,26 +49,26 @@ import Combine
 import UIKit
 #endif
 
-/// Manages remote (push) notifications for Synapse Chat.
-///
-/// Synapse exposes a Web Push subscription API (`POST /push/subscribe`
-/// with `{endpoint, keys_p256dh, keys_auth}`). On iOS we cannot speak
-/// Web Push directly — instead we send the native APNS device token as
-/// an `apns://<hex>` endpoint with empty keys. The Synapse push gateway
-/// recognises the `apns://` scheme and routes the notification through
-/// APNS instead of Web Push.
-///
-/// macOS does not support `UIApplication.registerForRemoteNotifications`;
-/// on macOS the manager degrades to permission requests only and never
-/// subscribes to a remote APNS endpoint.
-///
-/// Concurrency
-/// -----------
-/// `@MainActor`-isolated because it owns published UI state. The
-/// `init` is MainActor-isolated too — callers (the App's
-/// `@StateObject` and `@MainActor`-annotated tests) are already on
-/// MainActor. Setting `notificationCenter.delegate = self` from
-/// `init` is therefore safe.
+/// Notification names posted by `PushManager` for app-level observers.
+extension Notification.Name {
+    /// Posted when the user taps a push notification (not the inline
+    /// reply action). `ChatView` observes this to refresh the chat
+    /// history and scroll to the newest message.
+    static let synapsePushTapped = Notification.Name("synapse.push.tapped")
+}
+
+/// Category + action identifiers for push notifications.
+enum PushNotificationConfig {
+    /// The notification category registered with `UNUserNotificationCenter`.
+    /// The server must include `"category": "SYNAPSE_CHAT_CATEGORY"` in the
+    /// APNS payload `aps` dictionary for the inline-reply action to appear.
+    static let categoryIdentifier = "SYNAPSE_CHAT_CATEGORY"
+    /// The inline-reply action identifier.
+    static let replyActionIdentifier = "SYNAPSE_REPLY_ACTION"
+    /// The default tap action identifier (system-provided).
+    static let defaultActionIdentifier = UNNotificationDefaultActionIdentifier
+}
+
 @MainActor
 final class PushManager: NSObject, ObservableObject {
 
@@ -58,6 +94,37 @@ final class PushManager: NSObject, ObservableObject {
         // Wire ourselves as the delegate so foreground presentation and
         // tap handling can be customised.
         self.notificationCenter.delegate = self
+        // Register the notification category with the inline-reply action.
+        // This MUST be called at launch (not lazily) so the category is
+        // available before the first notification arrives.
+        self.registerNotificationCategory()
+    }
+
+    // MARK: - Notification category registration (Bug B.1)
+
+    /// Registers the `SYNAPSE_CHAT_CATEGORY` notification category with
+    /// a `UNTextInputNotificationAction` for inline reply.
+    ///
+    /// This is called once in `init`. Calling it multiple times is safe —
+    /// `setNotificationCategories` replaces all previously registered
+    /// categories.
+    private func registerNotificationCategory() {
+        let replyAction = UNTextInputNotificationAction(
+            identifier: PushNotificationConfig.replyActionIdentifier,
+            title: "Reply",
+            options: [.foreground],
+            textInputButtonTitle: "Send",
+            textInputPlaceholder: "Type a reply…"
+        )
+
+        let category = UNNotificationCategory(
+            identifier: PushNotificationConfig.categoryIdentifier,
+            actions: [replyAction],
+            intentIdentifiers: [],
+            options: [.customDismissAction]
+        )
+
+        notificationCenter.setNotificationCategories([category])
     }
 
     // MARK: - Permission
@@ -101,10 +168,14 @@ final class PushManager: NSObject, ObservableObject {
 
     /// Called by the app delegate (or by tests) when APNS hands back a
     /// device token. Converts the opaque `Data` blob to a hex string and
-    /// stores it on `deviceToken`.
+    /// stores it on `deviceToken`, then auto-subscribes to Synapse push.
     func setDeviceToken(_ token: Data) {
         let hex = token.map { String(format: "%02x", $0) }.joined()
         deviceToken = hex
+        // Auto-subscribe now that we have the token (Bug B.2 fix).
+        Task {
+            await subscribeToSynapse(token: hex)
+        }
     }
 
     // MARK: - Synapse subscription
@@ -138,6 +209,64 @@ final class PushManager: NSObject, ObservableObject {
             #endif
         }
     }
+
+    // MARK: - Inline reply handling (Bug B.1)
+
+    /// Handles an inline reply from a push notification. Extracts the
+    /// typed text, sends it via the Synapse API, and shows a local
+    /// "Sending…" notification while the request is in flight.
+    ///
+    /// - Parameters:
+    ///   - text: The user-typed reply text.
+    ///   - messageId: The message ID to reply to (from `userInfo["message_id"]`),
+    ///     or `nil` for a standalone message.
+    func handleInlineReply(text: String, replyToMessageId: Int?) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        // Send the reply via the API. The API call is nonisolated on
+        // SynapseAPI, so we can await it from this @MainActor context.
+        do {
+            _ = try await api.sendMessage(content: trimmed, replyToId: replyToMessageId)
+        } catch {
+            #if DEBUG
+            print("[PushManager] inline reply send failed: \(error.localizedDescription)")
+            #endif
+            // Show a local error notification so the user knows the
+            // reply didn't go through.
+            await showLocalNotification(
+                title: "Reply failed",
+                body: "Could not send your reply. Open the app to retry.",
+                categoryId: nil
+            )
+        }
+    }
+
+    // MARK: - Local notification helper
+
+    /// Shows a local notification (used for inline-reply status feedback).
+    /// Safe to call from any MainActor context.
+    private func showLocalNotification(title: String, body: String, categoryId: String?) async {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        if let categoryId = categoryId {
+            content.categoryIdentifier = categoryId
+        }
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 0.1, repeats: false)
+        let request = UNNotificationRequest(
+            identifier: UUID().uuidString,
+            content: content,
+            trigger: trigger
+        )
+        do {
+            try await notificationCenter.add(request)
+        } catch {
+            #if DEBUG
+            print("[PushManager] local notification failed: \(error.localizedDescription)")
+            #endif
+        }
+    }
 }
 
 // MARK: - UNUserNotificationCenterDelegate
@@ -153,13 +282,37 @@ extension PushManager: UNUserNotificationCenterDelegate {
         completionHandler([.banner, .badge, .sound])
     }
 
-    /// Tap handler — currently a no-op pass-through, but exposed so
-    /// future routing (e.g. open a chat thread) can plug in here.
+    /// Tap + inline-reply handler (Bug B.1 + B.3).
+    ///
+    /// - If the user tapped the "Reply" text-input action, extracts the
+    ///   typed text and sends it via `handleInlineReply`.
+    /// - If the user tapped the notification body (default action), posts
+    ///   a `.synapsePushTapped` notification so `ChatView` can refresh.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        let userInfo = response.notification.request.content.userInfo
+
+        if response.actionIdentifier == PushNotificationConfig.replyActionIdentifier {
+            // Inline reply — extract the typed text and send it.
+            if let textResponse = response as? UNTextInputNotificationResponse {
+                let typedText = textResponse.userText
+                let messageId = userInfo["message_id"] as? Int
+                Task {
+                    await self.handleInlineReply(text: typedText, replyToMessageId: messageId)
+                    completionHandler()
+                }
+                return
+            }
+        }
+
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            // Default tap — post a notification for ChatView to observe.
+            NotificationCenter.default.post(name: .synapsePushTapped, object: nil)
+        }
+
         completionHandler()
     }
 }

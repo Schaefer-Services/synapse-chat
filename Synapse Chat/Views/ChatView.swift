@@ -79,6 +79,14 @@ struct ChatView: View {
         .onDisappear {
             viewModel.stopPolling()
         }
+        // Bug B.3: Observe push-notification taps to refresh the chat
+        // and show the latest reply. Posted by PushManager when the user
+        // taps a notification (not the inline-reply action).
+        .onReceive(NotificationCenter.default.publisher(for: .synapsePushTapped)) { _ in
+            Task {
+                await viewModel.loadHistory()
+            }
+        }
         .alert("Error", isPresented: Binding(
             get: { viewModel.error != nil },
             set: { if !$0 { viewModel.error = nil } }

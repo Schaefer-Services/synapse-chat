@@ -19,6 +19,13 @@ struct SettingsView: View {
     @EnvironmentObject private var auth: AuthManager
     @EnvironmentObject private var settings: SettingsViewModel
 
+    @State private var isShowingMemoryBrowser = false
+    @State private var mindKeyInput: String = ""
+    @State private var hasMindKey: Bool = false
+    @State private var showMindKeySection: Bool = false
+
+    private let api = SynapseAPI()
+
     var body: some View {
         NavigationView {
             Form {
@@ -41,6 +48,52 @@ struct SettingsView: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
+                }
+
+                // MARK: - Mind Key (Bug B.5 — Power-User feature)
+                Section(
+                    header: Text("Mind Key"),
+                    footer: Text("The Mind Key unlocks memory browsing, search, and verification. Find it in your Synapse server settings.")
+                ) {
+                    if hasMindKey {
+                        HStack {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.green)
+                            Text("Mind Key configured")
+                                .font(.callout)
+                            Spacer()
+                        }
+                        Button(role: .destructive) {
+                            api.setMindKey("")
+                            hasMindKey = false
+                            mindKeyInput = ""
+                        } label: {
+                            Text("Clear Mind Key")
+                        }
+                    } else {
+                        SecureField("Enter Mind Key", text: $mindKeyInput)
+                            .autocapitalization(.none)
+                            .disableAutocorrection(true)
+                        Button("Save Mind Key") {
+                            let trimmed = mindKeyInput.trimmingCharacters(in: .whitespaces)
+                            guard !trimmed.isEmpty else { return }
+                            api.setMindKey(trimmed)
+                            hasMindKey = true
+                            mindKeyInput = ""
+                        }
+                        .disabled(mindKeyInput.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    // Memory browser link
+                    NavigationLink {
+                        MemoryBrowserView()
+                            .environmentObject(auth)
+                    } label: {
+                        HStack {
+                            Image(systemName: "brain")
+                            Text("Browse Memories")
+                        }
+                    }
+                    .disabled(!hasMindKey)
                 }
 
                 // MARK: - Appearance
@@ -122,6 +175,9 @@ struct SettingsView: View {
         #if os(iOS)
         .navigationViewStyle(.stack)
         #endif
+        .onAppear {
+            hasMindKey = api.hasMindKey
+        }
     }
 
     // MARK: - Helpers

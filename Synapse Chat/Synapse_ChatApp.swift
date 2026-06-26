@@ -28,6 +28,12 @@ struct Synapse_ChatApp: App {
     @StateObject private var settings = SettingsViewModel()
     @StateObject private var pushManager = PushManager()
 
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(SynapseAppDelegate.self) private var appDelegate
+    #elseif os(macOS)
+    @NSApplicationDelegateAdaptor(SynapseAppDelegate.self) private var appDelegate
+    #endif
+
     private let isUITestMockMode: Bool = {
         ProcessInfo.processInfo.arguments.contains("-UITestMockMode")
     }()

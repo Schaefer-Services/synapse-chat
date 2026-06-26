@@ -208,9 +208,10 @@ Synapse Chat is designed to be used across multiple devices at once.
 
 ### Real-time sync
 
-When you send a message on one device, it appears instantly on all others
-via WebSocket. The "last read" pointer is also synced, so notifications
-only fire on devices where you haven't already seen the reply.
+When you send a message on one device, it appears on all others within a
+few seconds via automatic 3-second polling. The app checks for new messages
+in the background and updates the conversation list whenever new content
+arrives from the server.
 
 ### Per-device push
 

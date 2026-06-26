@@ -17,6 +17,10 @@
 //
 
 import XCTest
+import UserNotifications
+#if os(iOS)
+import UIKit
+#endif
 @testable import Synapse_Chat
 
 // MARK: - MockURLProtocol
@@ -1576,5 +1580,186 @@ final class Synapse_ChatTests: XCTestCase {
 
         try? FileManager.default.removeItem(at: first)
         try? FileManager.default.removeItem(at: second)
+    }
+
+    // MARK: - Push notification inline-reply tests (Bug B.1)
+
+    /// Regression test for Bug B.1: an inline reply with non-empty text
+    /// must trigger `SynapseAPI.sendMessage` with the correct content
+    /// and reply-to-id extracted from the notification userInfo.
+    @MainActor
+    func testPushReplySendsMessageWithTypedText() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        var capturedContent: String?
+        var capturedReplyToId: Int?
+        var requestMade = false
+
+        MockURLProtocol.handler = { request in
+            requestMade = true
+            let url = request.url!
+            if request.url!.path.contains("/chat/send") {
+                // Extract the JSON body to verify the content + reply_to_id.
+                if let body = request.httpBody,
+                   let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+                    capturedContent = json["content"] as? String
+                    capturedReplyToId = json["reply_to_id"] as? Int
+                }
+                let response: [String: Any] = [
+                    "id": 999, "role": "human", "content": capturedContent ?? "",
+                    "created_at": 1_700_000_200, "read_at": NSNull(),
+                    "reply_to_id": capturedReplyToId ?? NSNull(),
+                    "quoted_content": NSNull(), "quoted_role": NSNull(), "files": NSNull()
+                ]
+                return MockURLProtocol.ok(json: response, for: url)
+            }
+            return MockURLProtocol.error(status: 404, for: url)
+        }
+
+        let pushManager = PushManager(api: api)
+        await pushManager.handleInlineReply(text: "Hello from notification!", replyToMessageId: 42)
+
+        XCTAssertTrue(requestMade, "sendMessage should have been called for a non-empty reply.")
+        XCTAssertEqual(capturedContent, "Hello from notification!",
+                       "The typed text must be sent as the message content.")
+        XCTAssertEqual(capturedReplyToId, 42,
+                       "The reply_to_id must match the messageId from the notification userInfo.")
+    }
+
+    /// Edge-case test for Bug B.1: an empty inline reply must be silently
+    /// dropped — no network call, no error.
+    @MainActor
+    func testPushReplyWithEmptyTextDoesNothing() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        MockURLProtocol.handler = { _ in
+            XCTFail("No network request should be made for an empty reply.")
+            return (Data(), HTTPURLResponse(url: URL(string: "https://x")!, statusCode: 500, httpVersion: nil, headerFields: nil)!)
+        }
+
+        let pushManager = PushManager(api: api)
+        await pushManager.handleInlineReply(text: "   ", replyToMessageId: nil)
+        // If we reach here without the handler firing, the test passes.
+    }
+
+    /// Regression test for Bug B.3: a default notification tap must post
+    /// the `.synapsePushTapped` notification so ChatView can refresh.
+    @MainActor
+    func testPushTapPostsRefreshNotification() async throws {
+        let expectation = XCTestExpectation(description: "synapsePushTapped notification posted")
+        let observer = NotificationCenter.default.addObserver(
+            forName: .synapsePushTapped,
+            object: nil,
+            queue: .main
+        ) { _ in
+            expectation.fulfill()
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        let api = makeMockAPI()
+        let pushManager = PushManager(api: api)
+
+        // Simulate a default tap by calling the delegate method directly.
+        // We construct a minimal UNNotificationResponse mock.
+        let content = UNMutableNotificationContent()
+        content.title = "Test"
+        content.body = "Test body"
+        let request = UNNotificationRequest(
+            identifier: "test-id",
+            content: content,
+            trigger: nil
+        )
+        let notification = UNNotification(request: request, date: Date())
+        let response = UNNotificationResponse(
+            notification: notification,
+            actionIdentifier: UNNotificationDefaultActionIdentifier,
+            inputText: nil
+        )
+
+        pushManager.userNotificationCenter(
+            UNUserNotificationCenter.current(),
+            didReceive: response
+        ) { }
+
+        await fulfillment(of: [expectation], timeout: 2.0)
+    }
+
+    // MARK: - AppDelegate APNS token forwarding tests (Bug B.2)
+
+    /// Regression test for Bug B.2: the AppDelegate must convert the
+    /// raw APNS token Data to hex and forward it to PushManager.
+    @MainActor
+    func testAppDelegateForwardsAPNSTokenToPushManager() async throws {
+        let delegate = SynapseAppDelegate()
+        let testToken = Data([0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF])
+        let expectedHex = "0123456789abcdef"
+
+        #if os(iOS)
+        // The delegate method calls PushManager.shared, which will
+        // attempt a network call to subscribe. We pre-seed the keychain
+        // so the request gets far enough to not crash, and use a mock
+        // session via the defaultSession override.
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        SynapseAPI.defaultSession = URLSession(configuration: config)
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            // Return a dummy success for /push/subscribe.
+            return MockURLProtocol.ok(json: ["status": "ok"], for: url)
+        }
+        defer {
+            // Restore the default session so other tests aren't affected.
+            SynapseAPI.defaultSession = .shared
+            MockURLProtocol.handler = nil
+        }
+
+        delegate.application(UIApplication.shared, didRegisterForRemoteNotificationsWithDeviceToken: testToken)
+
+        // Give the async Task a moment to execute.
+        try await Task.sleep(nanoseconds: 500_000_000)
+
+        XCTAssertEqual(PushManager.shared.deviceToken, expectedHex,
+                       "The APNS token Data must be converted to hex and stored on PushManager.")
+        #else
+        // On macOS, the delegate method doesn't exist — skip the test.
+        _ = delegate
+        _ = expectedHex
+        #endif
+    }
+
+    // MARK: - SynapseAPI Mind Key management tests (Bug B.5)
+
+    /// Verifies that `setMindKey` / `mindKey` / `hasMindKey` work as a
+    /// round-trip: set → load → clear.
+    func testMindKeyRoundTrip() {
+        let api = makeMockAPI()
+        XCTAssertFalse(api.hasMindKey, "Fresh API should have no Mind Key.")
+        XCTAssertNil(api.mindKey, "mindKey should be nil when not set.")
+
+        api.setMindKey("test-mind-key-123")
+        XCTAssertTrue(api.hasMindKey, "hasMindKey should be true after setMindKey.")
+        XCTAssertEqual(api.mindKey, "test-mind-key-123", "mindKey should return the stored value.")
+
+        api.setMindKey("")
+        XCTAssertFalse(api.hasMindKey, "hasMindKey should be false after clearing.")
+        XCTAssertNil(api.mindKey, "mindKey should be nil after clearing.")
+    }
+
+    /// Verifies that the Mind Key is independent from the JWT — setting
+    /// one must not clobber the other.
+    func testMindKeyIndependentFromJWT() {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-token-abc")
+        api.setMindKey("mind-key-xyz")
+
+        XCTAssertEqual(api.keychain.load(), "jwt-token-abc", "JWT must be preserved when Mind Key is set.")
+        XCTAssertEqual(api.mindKey, "mind-key-xyz", "Mind Key must be stored separately.")
+
+        // Clearing Mind Key must not affect JWT.
+        api.setMindKey("")
+        XCTAssertEqual(api.keychain.load(), "jwt-token-abc", "JWT must be preserved when Mind Key is cleared.")
+        XCTAssertNil(api.mindKey, "Mind Key should be nil after clearing.")
     }
 }
