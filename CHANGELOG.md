@@ -9,6 +9,28 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 
 ## [Unreleased]
 
+### Removed
+- **`/web` folder deleted from this repo.** The 5 static HTML files
+  (`index.html`, `privacy.html`, `privacy_appletv.html`, `support.html`,
+  `synapse-logo.svg`) and `.htaccess` have been removed. Their content
+  is now served by the **Synapse backend** (commit `5fcb07e` in the
+  `synapse` repo) at:
+  - `https://synapse.schaefer.zone/privacy`
+  - `https://synapse.schaefer.zone/support`
+  - `https://synapse.schaefer.zone/privacy_appletv`
+  
+  The backend versions are superior in three ways:
+  1. **20-language i18n** (this repo's versions were German-only).
+  2. **Design matches `/human`** landing page (dark `#0a0c10` + accent
+     `#7c9cff`, sticky translucent header, language selector dropdown).
+  3. **Auto-detection** via `Accept-Language` header + browser-language
+     redirect on first visit.
+  
+  The `Info.plist` and `SettingsView.swift` already point at
+  `https://synapse.schaefer.zone/privacy` etc., so no iOS code changes
+  were needed — the URLs were already correct, only the static files
+  in `/web` were redundant.
+
 ### Fixed (Tests)
 - **Edge-case test coverage expanded for model convenience properties.**
   The convenience properties on `ChatStatus` (`isOnline`, `isIdle`,
