@@ -383,8 +383,10 @@ private struct CreateMindView: View {
                         .accessibilityLabel("Mind name")
                         .accessibilityHint("A name for your new AI brain")
 
-                    TextField("Description (optional)", text: $description, axis: .vertical)
-                        .lineLimit(3...6)
+                    // Note: TextField with axis: .vertical is iOS 16+.
+                    // The app targets iOS 15+, so we use a standard
+                    // single-line TextField for the description instead.
+                    TextField("Description (optional)", text: $description)
                         .accessibilityLabel("Mind description")
                         .accessibilityHint("Optional description of what this Mind is for")
                 }
