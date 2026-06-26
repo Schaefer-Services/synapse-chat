@@ -39,16 +39,31 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
   treated as a quoted message — the UI renders no empty banner in that case.
   All call sites (production + tests) updated.
 
+### Performance
+- **`MessageBubbleView` no longer allocates a `DateFormatter` per render.**
+  `DateFormatter` instantiation is one of the most expensive Foundation
+  operations (~100µs per instance). In a `LazyVStack` with many messages
+  and frequent re-renders this caused scroll jank. Replaced with a single
+  `static let timeFormatter` shared across all rows. Configured once at
+  first access, never mutated.
+
+### Removed
+- **Duplicate `fileIcon(for:)` and `humanReadableSize(_:)` removed from
+  `MessageBubbleView`.** Both helpers were re-implementations of
+  `ChatFile.systemImageName` and `ChatFile.formattedSize` and had drifted
+  (e.g. PDF returned `"book"` from the View's helper but `"doc.text.fill"`
+  from the model). The View now calls the model's computed properties
+  directly, making the model the single source of truth.
+
 ### Added (Tests)
-- `testPollForNewMessagesWorksDuringInitialLoad` — regression test for
-  Bug 1.1: verifies that `pollForNewMessages` fetches and appends new
-  messages even when `isLoading == true`.
-- `testPollForNewMessagesPreventsOverlap` — verifies the `isPolling` guard
-  is correctly released between polls so sequential (non-overlapping) polls
-  each hit the network.
-- `testStartStopPollingIdempotent` — structural smoke test for the new
-  Task-based polling loop: double-`start` and double-`stop` must not
-  crash, hang, or spawn duplicate tasks.
+- `testChatFileFormattedSizeBytes`, `testChatFileFormattedSizeKilobytes`,
+  `testChatFileFormattedSizeMegabytes`,
+  `testChatFileFormattedSizeBoundaryBetweenBAndKB` — lock in size-formatting
+  edge cases (1023 B / 1024 B boundary, MB threshold).
+- `testChatFileSystemImageNameMapping` — table-driven test covering every
+  MIME-type branch of `ChatFile.systemImageName`.
+- `testChatFileSystemImageNameFallback` — unknown MIME falls back to `"doc"`.
+- `testChatFileExtensionExtraction` — extension is lowercased, no leading dot.
 
 ## [1.0.0] — 2026-06-25
 

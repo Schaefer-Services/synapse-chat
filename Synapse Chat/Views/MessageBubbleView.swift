@@ -18,16 +18,32 @@ struct MessageBubbleView: View {
     var onReply: ((ChatMessage) -> Void)? = nil
     var onOpenFile: ((ChatFile) -> Void)? = nil
 
+    /// Cached short-time formatter. `DateFormatter` allocation is one of
+    /// the most expensive Foundation operations (~100µs per instance),
+    /// and `MessageBubbleView` is recreated for every row in the
+    /// `LazyVStack`. Sharing a single `static let` across all rows
+    /// eliminates per-render allocation and the associated scroll jank
+    /// in long conversations.
+    ///
+    /// `nonisolated(unsafe)` is required because `DateFormatter` is
+    /// mutable and not `Sendable`. Reads from multiple main-actor
+    /// contexts are safe because the formatter is configured once at
+    /// first access and never mutated afterwards. (Apple's own SwiftUI
+    /// examples use the same pattern.)
+    nonisolated(unsafe) private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .none
+        f.timeStyle = .short
+        return f
+    }()
+
     private var isHuman: Bool {
         message.role.lowercased() == "human"
     }
 
     private var timestamp: String {
         let date = Date(timeIntervalSince1970: TimeInterval(message.created_at))
-        let formatter = DateFormatter()
-        formatter.dateStyle = .none
-        formatter.timeStyle = .short
-        return formatter.string(from: date)
+        return Self.timeFormatter.string(from: date)
     }
 
     var body: some View {
@@ -160,7 +176,7 @@ struct MessageBubbleView: View {
                     onOpenFile?(file)
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: fileIcon(for: file.mime_type))
+                        Image(systemName: file.systemImageName)
                             .font(.body)
                             .frame(width: 22)
                         VStack(alignment: .leading, spacing: 1) {
@@ -168,7 +184,7 @@ struct MessageBubbleView: View {
                                 .font(.callout)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
-                            Text(humanReadableSize(file.file_size))
+                            Text(file.formattedSize)
                                 .font(.caption2)
                                 .foregroundColor(.secondary)
                         }
@@ -190,26 +206,6 @@ struct MessageBubbleView: View {
                 .accessibilityLabel("Open file \(file.filename)")
             }
         }
-    }
-
-    // MARK: - Helpers
-
-    private func fileIcon(for mime: String) -> String {
-        if mime.isEmpty { return "doc" }
-        if mime.hasPrefix("image/") { return "photo" }
-        if mime.hasPrefix("video/") { return "film" }
-        if mime.hasPrefix("audio/") { return "music.note" }
-        if mime.contains("pdf") { return "book" }
-        if mime.contains("zip") || mime.contains("compressed") { return "archivebox" }
-        if mime.contains("json") || mime.contains("text") { return "doc.text" }
-        if mime.contains("html") { return "globe" }
-        return "doc"
-    }
-
-    private func humanReadableSize(_ bytes: Int) -> String {
-        if bytes < 1024 { return "\(bytes) B" }
-        if bytes < 1024 * 1024 { return String(format: "%.1f KB", Double(bytes) / 1024) }
-        return String(format: "%.1f MB", Double(bytes) / (1024 * 1024))
     }
 }
 

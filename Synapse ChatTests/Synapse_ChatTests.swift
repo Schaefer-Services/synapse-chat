@@ -458,6 +458,76 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertEqual(stats.verifiedPercentage, 80.0, accuracy: 0.001)
     }
 
+    // MARK: - ChatFile helper tests
+    // These tests lock in the single source of truth for file-size
+    // formatting and icon mapping after the MessageBubbleView dedup
+    // (Bug 1.5 + 1.6). The View previously re-implemented both helpers
+    // and they had drifted (e.g. PDF returned "book" from the View's
+    // helper but "doc.text.fill" from ChatFile.systemImageName).
+
+    func testChatFileFormattedSizeBytes() {
+        let file = ChatFile(id: 1, message_id: 1, filename: "f.bin",
+                            mime_type: "application/octet-stream", file_size: 512)
+        XCTAssertEqual(file.formattedSize, "512 B")
+    }
+
+    func testChatFileFormattedSizeKilobytes() {
+        let file = ChatFile(id: 1, message_id: 1, filename: "f.bin",
+                            mime_type: "application/octet-stream", file_size: 2048)
+        XCTAssertEqual(file.formattedSize, "2.0 KB")
+    }
+
+    func testChatFileFormattedSizeMegabytes() {
+        let file = ChatFile(id: 1, message_id: 1, filename: "f.bin",
+                            mime_type: "application/octet-stream", file_size: 5 * 1024 * 1024)
+        XCTAssertEqual(file.formattedSize, "5.0 MB")
+    }
+
+    func testChatFileFormattedSizeBoundaryBetweenBAndKB() {
+        // 1023 B is still "B"; 1024 B flips to "KB".
+        let under = ChatFile(id: 1, message_id: 1, filename: "f", mime_type: "", file_size: 1023)
+        XCTAssertEqual(under.formattedSize, "1023 B")
+        let at = ChatFile(id: 2, message_id: 1, filename: "f", mime_type: "", file_size: 1024)
+        XCTAssertEqual(at.formattedSize, "1.0 KB")
+    }
+
+    func testChatFileSystemImageNameMapping() {
+        // Verify every MIME-type branch of systemImageName returns a
+        // non-empty SF Symbol name. This locks in the icon mapping so
+        // future drift is caught at compile time + test time.
+        let cases: [(mime: String, expected: String)] = [
+            ("image/png",       "photo"),
+            ("image/jpeg",      "photo"),
+            ("video/mp4",       "film"),
+            ("audio/mpeg",      "music.note"),
+            ("application/pdf", "doc.text.fill"),
+            ("application/zip", "archivebox"),
+            ("application/json","curlybraces"),
+            ("text/plain",      "doc.text"),
+            ("text/html",       "globe"),
+        ]
+        for c in cases {
+            let file = ChatFile(id: 1, message_id: 1, filename: "f",
+                                mime_type: c.mime, file_size: 0)
+            XCTAssertEqual(file.systemImageName, c.expected,
+                           "MIME \(c.mime) should map to \(c.expected)")
+        }
+    }
+
+    func testChatFileSystemImageNameFallback() {
+        // Unknown MIME type falls back to "doc".
+        let file = ChatFile(id: 1, message_id: 1, filename: "f",
+                            mime_type: "application/x-unknown", file_size: 0)
+        XCTAssertEqual(file.systemImageName, "doc")
+    }
+
+    func testChatFileExtensionExtraction() {
+        let file = ChatFile(id: 1, message_id: 1, filename: "report.PDF",
+                            mime_type: "application/pdf", file_size: 0)
+        XCTAssertEqual(file.fileExtension, "pdf",
+                       "fileExtension should be lowercased and without leading dot")
+    }
+
     // MARK: - AuthManager tests
 
     @MainActor
