@@ -1622,7 +1622,7 @@ final class Synapse_ChatTests: XCTestCase {
         let sent = try await api.sendMessage(content: trimmed, replyToId: 42)
         XCTAssertEqual(sent.content, "Hello from notification!",
                        "The returned message must have the sent content.")
-        XCTAssertEqual(sent.replyToId, 42,
+        XCTAssertEqual(sent.reply_to_id, 42,
                        "The returned message must have the reply_to_id.")
     }
 
