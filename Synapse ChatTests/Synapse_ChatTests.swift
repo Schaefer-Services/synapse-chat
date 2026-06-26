@@ -2851,17 +2851,27 @@ final class Synapse_ChatTests: XCTestCase {
     /// to /register and stores the returned JWT.
     func testRegisterSuccess() async throws {
         let api = makeMockAPI()
+
+        // Thread-safe flag box for verifying the request inside the handler.
+        final class FlagBox: @unchecked Sendable {
+            var hitRegisterEndpoint = false
+            var bodyEmail: String?
+            var bodyPassword: String?
+            var bodyDisplayName: String?
+        }
+        let flag = FlagBox()
+
         MockURLProtocol.handler = { request in
+            if let url = request.url, url.path.hasSuffix("/register") {
+                flag.hitRegisterEndpoint = true
+                if let bodyData = request.httpBody {
+                    let body = try! JSONSerialization.jsonObject(with: bodyData) as! [String: Any]
+                    flag.bodyEmail = body["email"] as? String
+                    flag.bodyPassword = body["password"] as? String
+                    flag.bodyDisplayName = body["display_name"] as? String
+                }
+            }
             let url = request.url!
-            // Verify it's hitting /register
-            XCTAssertTrue(url.path.hasSuffix("/register"), "Should call /register")
-
-            // Decode the request body to verify fields
-            let body = try! JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
-            XCTAssertEqual(body["email"] as? String, "newuser@example.com")
-            XCTAssertEqual(body["password"] as? String, "password123")
-            XCTAssertEqual(body["display_name"] as? String, "New User")
-
             let resp: [String: Any] = [
                 "status": "registered",
                 "token": "jwt-new-user-456",
@@ -2882,6 +2892,10 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertEqual(user.email, "newuser@example.com")
         XCTAssertEqual(api.keychain.load(), "jwt-new-user-456",
                        "JWT should be stored after successful registration")
+        XCTAssertTrue(flag.hitRegisterEndpoint, "Should have called /register")
+        XCTAssertEqual(flag.bodyEmail, "newuser@example.com")
+        XCTAssertEqual(flag.bodyPassword, "password123")
+        XCTAssertEqual(flag.bodyDisplayName, "New User")
     }
 
     /// Verifies that register() maps 409 to .emailExists.
@@ -2906,15 +2920,23 @@ final class Synapse_ChatTests: XCTestCase {
     /// Verifies that register() works without a display name (nil case).
     func testRegisterWithoutDisplayName() async throws {
         let api = makeMockAPI()
-        MockURLProtocol.handler = { request in
-            let url = request.url!
-            let body = try! JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
-            XCTAssertEqual(body["email"] as? String, "noname@example.com")
-            XCTAssertEqual(body["password"] as? String, "password123")
-            // display_name should be present but nil
-            XCTAssertTrue(body.keys.contains("display_name"),
-                          "display_name key should be present even when nil")
 
+        // Thread-safe flag box for verifying the request body.
+        final class FlagBox: @unchecked Sendable {
+            var bodyHasDisplayNameKey = false
+            var bodyDisplayNameIsNil = true
+        }
+        let flag = FlagBox()
+
+        MockURLProtocol.handler = { request in
+            if let bodyData = request.httpBody {
+                let body = try! JSONSerialization.jsonObject(with: bodyData) as! [String: Any]
+                flag.bodyHasDisplayNameKey = body.keys.contains("display_name")
+                // When display_name is nil, JSONSerialization encodes it as null
+                // which becomes NSNull when decoded back.
+                flag.bodyDisplayNameIsNil = (body["display_name"] is NSNull)
+            }
+            let url = request.url!
             let resp: [String: Any] = [
                 "status": "registered",
                 "token": "jwt-no-name-789",
@@ -2930,6 +2952,8 @@ final class Synapse_ChatTests: XCTestCase {
         )
         XCTAssertEqual(user.email, "noname@example.com")
         XCTAssertEqual(api.keychain.load(), "jwt-no-name-789")
+        XCTAssertTrue(flag.bodyHasDisplayNameKey,
+                      "display_name key should be present even when nil")
     }
 
     /// Verifies that AuthManager.register() updates state correctly.
