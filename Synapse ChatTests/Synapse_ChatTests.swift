@@ -552,9 +552,15 @@ final class Synapse_ChatTests: XCTestCase {
         let vm = ChatViewModel(api: api)
 
         // Non-network SynapseAPIError cases use their own errorDescription.
-        XCTAssertEqual(vm.errorMessage(.invalidCredentials), "Invalid email or password.")
-        XCTAssertEqual(vm.errorMessage(.notAuthenticated), "Not signed in. Please log in again.")
-        XCTAssertEqual(vm.errorMessage(.notFound), "Resource not found.")
+        // We explicitly type the cases as SynapseAPIError so the compiler
+        // can resolve them — `errorMessage` accepts `Error` (protocol),
+        // so untyped `.invalidCredentials` would be ambiguous.
+        XCTAssertEqual(vm.errorMessage(SynapseAPIError.invalidCredentials),
+                       "Invalid email or password.")
+        XCTAssertEqual(vm.errorMessage(SynapseAPIError.notAuthenticated),
+                       "Not signed in. Please log in again.")
+        XCTAssertEqual(vm.errorMessage(SynapseAPIError.notFound),
+                       "Resource not found.")
     }
 
     // MARK: - Model decoding tests
