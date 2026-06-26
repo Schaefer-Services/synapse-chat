@@ -9,8 +9,9 @@
 
 Synapse Chat is a SwiftUI-based multi-platform client for the self-hosted
 Synapse AI server. It gives you a fast, native chat experience with your
-personal AI assistant — real-time message streaming, push notifications,
-file attachments, replies, multi-device sync, and 20-language localization.
+personal AI assistant — adaptive polling for new messages, push notifications
+with inline reply, file attachments, threaded replies, multi-device sync,
+and 20-language localization.
 
 ---
 
@@ -53,13 +54,14 @@ Key properties:
 ## Features
 
 ### Chat
-- 💬 Real-time streaming responses (token-by-token)
+- 💬 Adaptive polling for new messages (3s active / 10s idle / 30s background)
 - 📎 File attachments (PDF, images, text, common documents up to 10 MB per file)
-- ↩️ Reply / quote to specific messages
-- 🔔 Push notifications via APNs
+- ↩️ Reply / quote to specific messages (long-press)
+- 🔔 Push notifications via APNs with inline reply from lock screen
 - 🟢 Online presence and "last seen" timestamps
-- 📜 Infinite scroll message history
+- 📜 Scrollable message history with pull-to-refresh
 - 👁️ In-app file preview (QuickLook on iOS, default viewer on macOS)
+- 🧠 Memory browser with search and human verification toggle
 
 ### Account & Settings
 - 🔐 Secure login with bcrypt-hashed passwords
@@ -97,25 +99,27 @@ Synapse Chat follows the **MVVM (Model–View–ViewModel)** pattern with a thin
 service layer for networking and persistence.
 
 ```
-┌─────────────────────────────────────────────────────────┐
-│                        SwiftUI Views                     │
-│  (LoginView · ChatView · MessageBubble · SettingsView)   │
-└──────────────────────────────┬──────────────────────────┘
+┌─────────────────────────────────────────────────────────────┐
+│                        SwiftUI Views                        │
+│  (LoginView · ChatView · MessageBubble · SettingsView ·     │
+│   MemoryBrowserView · FilePreviewView)                      │
+└──────────────────────────────┬──────────────────────────────┘
                                │ observes
-┌──────────────────────────────▼──────────────────────────┐
-│                     ViewModels (@MainActor)              │
-│        (AuthViewModel · ChatViewModel · SettingsVM)      │
-└──────────────────────────────┬──────────────────────────┘
+┌──────────────────────────────▼──────────────────────────────┐
+│                     ViewModels (@MainActor)                 │
+│        (AuthManager · ChatViewModel · SettingsViewModel)    │
+└──────────────────────────────┬──────────────────────────────┘
                                │ uses
-┌──────────────────────────────▼──────────────────────────┐
-│                    Services (actors)                      │
-│  APIClient · PushService · PollingClient · KeychainStore   │
-└──────────────────────────────┬──────────────────────────┘
+┌──────────────────────────────▼──────────────────────────────┐
+│                    Services (Sendable / @MainActor)         │
+│  SynapseAPI · PushManager · FileDownloadManager ·           │
+│  KeychainHelper · LoginRateLimiter · DebouncedSearch        │
+└──────────────────────────────┬──────────────────────────────┘
                                │ HTTPS
-┌──────────────────────────────▼──────────────────────────┐
-│                     Synapse Server                        │
-│            (https://synapse.schaefer.zone)                │
-└───────────────────────────────────────────────────────────┘
+┌──────────────────────────────▼──────────────────────────────┐
+│                     Synapse Server                          │
+│            (https://synapse.schaefer.zone)                  │
+└─────────────────────────────────────────────────────────────┘
 ```
 
 ### Layers
@@ -124,8 +128,8 @@ service layer for networking and persistence.
 |--------------|---------------------------------------------------------------|
 | **View**     | Pure SwiftUI views. No business logic.                        |
 | **ViewModel**| `@MainActor` observable objects holding UI state.            |
-| **Service**  | `actor`-isolated networking & persistence (SwiftData / URLSess). |
-| **Model**    | Plain `Codable` structs and SwiftData `@Model` classes.       |
+| **Service**  | `Sendable` networking & persistence (URLSession + Keychain). |
+| **Model**    | Plain `Codable` structs (`UserInfo`, `ChatMessage`, etc.).   |
 
 ### Key Files
 
@@ -133,13 +137,19 @@ service layer for networking and persistence.
 |--------------------------------------------|-------------------------------------------------|
 | `Synapse_ChatApp.swift`                    | App entry point, scene wiring.                  |
 | `ContentView.swift`                        | Root view router (logged-in vs. login).         |
+| `SynapseAppDelegate.swift`                 | APNs token delivery via `UIApplicationDelegateAdaptor`. |
 | `Network/SynapseAPI.swift`                 | REST client (login, chat, push, files, memory). |
-| `Network/KeychainHelper.swift`             | Secure token + Mind Key storage.                |
+| `Network/KeychainHelper.swift`             | Secure JWT + Mind Key storage.                  |
 | `Managers/AuthManager.swift`               | Login state, session restore, token persistence.|
 | `Managers/PushManager.swift`               | APNs registration, inline reply, push tap.      |
 | `Managers/FileDownloadManager.swift`       | Attachment download + caching for preview.      |
-| `ViewModels/ChatViewModel.swift`           | Message list, send, reply, 3-second polling.    |
-| `ViewModels/SettingsViewModel.swift`        | Theme, language, push settings persistence.     |
+| `Managers/LoginRateLimiter.swift`          | Client-side brute-force protection (exponential backoff). |
+| `Helpers/DebouncedSearch.swift`            | Search input debouncing for Memory Browser.     |
+| `ViewModels/ChatViewModel.swift`           | Message list, send, reply, adaptive polling.    |
+| `ViewModels/SettingsViewModel.swift`       | Theme, language, push settings persistence.     |
+| `Views/MemoryBrowserView.swift`            | Memory list, search, verify/unverify toggle.    |
+| `Views/FilePreviewView.swift`              | QuickLook wrapper (iOS) / NSWorkspace open (macOS). |
+| `Models/MemoryEntry.swift`                 | Memory model with confidence, tags, verification. |
 | `Resources/{lang}.lproj/Localizable.strings`| UI strings per language.                       |
 
 ---
@@ -182,12 +192,12 @@ open "Synapse Chat.xcodeproj"
 
 ### 3. Configure server URL (optional)
 
-If you run your own Synapse server, edit `Config.swift`:
+If you run your own Synapse server, edit the `productionBaseURL` static
+property in `Synapse Chat/Network/SynapseAPI.swift`:
 
 ```swift
-enum Config {
-    static let serverURL = URL(string: "https://synapse.schaefer.zone")!
-}
+nonisolated static let productionBaseURL: URL = URL(string: "https://your-server.example.com")
+    ?? URL(fileURLWithPath: "/")
 ```
 
 ### 4. Build & Run
@@ -223,10 +233,13 @@ xcodebuild \
 
 | Key                                | Value                              |
 |------------------------------------|------------------------------------|
-| `UIBackgroundModes`                | `remote-notification`              |
-| `NSAppTransportSecurity`           | enforces HTTPS                     |
-| `CFBundleLocalizations`            | 20 language codes (auto from .lproj)|
+| `UIBackgroundModes`                | `remote-notification`, `fetch`     |
 | `ITSAppUsesNonExemptEncryption`    | `false`                            |
+
+> **App Transport Security (ATS):** No `NSAppTransportSecurity` key is
+> present, so the iOS default ATS policy applies: HTTPS-only with TLS 1.2+
+> minimum, no arbitrary HTTP loads allowed. This is the most secure
+> configuration. The `productionBaseURL` uses `https://`.
 
 ### Entitlements (`Synapse_Chat.entitlements`)
 
@@ -255,47 +268,86 @@ See `documentation/aso/xcode-settings-checklist.md` for the full template.
 ## API
 
 Synapse Chat consumes the Synapse REST API. Multi-device sync is achieved
-via 3-second polling of `/chat/history?since=ID`. Endpoints used:
+via adaptive HTTP polling of `/chat/history?since=ID` (3s active, 10s idle,
+30s background — see Bug E.5). All authenticated endpoints use a JWT Bearer
+token stored in the Keychain.
 
 ### Authentication
 
 ```
-POST /api/auth/login
+POST /login                    (no auth)
   Body: { "email": "...", "password": "..." }
-  → 200 { "token": "...", "user": { "id": "...", "email": "..." } }
-  → 401 on failure
+  → 200 { "status": "ok", "token": "<jwt>", "user": { "id", "email", "display_name" } }
+  → 401 on invalid credentials
+
+POST /logout                   (JWT)
+  → 200 (best-effort; always clears local token)
+
+GET  /chat/unread              (JWT) — token validity probe
+  → 200 { "agent": N, "human": N }
 ```
 
 ### Chat
 
 ```
-GET  /api/chats                         → list conversations
-GET  /api/chats/{id}/messages?before={ts}&limit=50
-POST /api/chats/{id}/messages
-  Body: { "text": "...", "replyTo": "...", "attachmentId": "..." }
-WS   /api/chats/{id}/stream             → token-streamed AI responses
+GET  /chat/history?limit=N     (JWT) — most recent N messages
+GET  /chat/history?since=ID&limit=N  (JWT) — messages newer than ID
+  → 200 { "messages": [...], "count": N }
+
+POST /chat/send                (JWT)
+  Body: { "content": "...", "reply_to_id": N? }
+  → 200 { message object }
+
+POST /chat/upload              (JWT, multipart/form-data)
+  Fields: text, reply_to_id?, files[]
+  → 200 { message object with files[] }
+
+GET  /chat/status              (JWT) — agent online/idle/offline
+  → 200 { "status", "color", "last_seen", "seconds_ago", "text" }
+
+GET  /chat/unread              (JWT) — unread agent message count
+  → 200 { "agent": N, "human": N }
 ```
 
 ### Files
 
 ```
-POST /api/files        (multipart)     → { "id": "...", "url": "..." }
-GET  /api/files/{id}                   → file bytes
+GET  /chat/file/:id            (JWT) — download file bytes
+  → 200 <binary data>
+
+GET  /chat/files/:messageId    (JWT) — list files for a message
+  → 200 { "files": [{ "id", "filename", "mime_type", "file_size" }] }
 ```
 
 ### Push
 
 ```
-POST /api/push/register
-  Body: { "token": "...", "platform": "ios", "bundleId": "..." }
-DELETE /api/push/register/{token}
+POST /push/subscribe           (JWT)
+  Body: { "endpoint": "apns://<hex-token>", "keys": { "p256dh": "", "auth": "" } }
+  → 200
+
+POST /push/unsubscribe         (JWT)
+  Body: { "endpoint": "apns://<hex-token>" }
+  → 200
 ```
 
-### Presence
+### Memory (requires Mind Key)
 
 ```
-GET /api/users/{id}/presence
-  → { "online": true, "lastSeen": "2025-06-25T14:23:01Z" }
+GET  /memory?key=<mindKey>&limit=N&offset=0   (JWT + Mind Key)
+  → 200 { "memories": [...], "count": N }
+
+GET  /memory/search?key=<mindKey>&q=...       (JWT + Mind Key)
+  → 200 { "memories": [...] }
+
+GET  /memory/stats             (JWT + Mind Key)
+  → 200 { "total", "categories", "priorities", "verified", "unverified" }
+
+POST /memory/:id/verify        (JWT only)
+  → 200 { memory object with verified: true }
+
+POST /memory/:id/unverify      (JWT only)
+  → 200 { memory object with verified: false }
 ```
 
 Full OpenAPI spec: <https://synapse.schaefer.zone/api/docs>
@@ -369,12 +421,10 @@ We use **GitLab CI** with a macOS runner (see `.gitlab-ci.yml`).
 
 ### Pipeline stages
 
-1. **lint** — SwiftLint + custom rules.
-2. **test** — `xcodebuild test` on iPhone 15 Pro simulator.
-3. **build** — Release archive for iOS, macOS, tvOS.
-4. **screenshot** — fastlane snapshot for ASO assets.
-5. **beta** — upload to TestFlight (only on `main`).
-6. **release** — upload to App Store Connect (only on tagged commits).
+1. **lint** — Multi-language linters (markdown, yaml, json, xml, shell, python, js, css, html, toml, ini, env).
+2. **test** — `xcodebuild test` on the latest available iPhone simulator.
+3. **build** — Release archive for iOS, upload to TestFlight.
+4. **publish** — App Store Connect upload (on tagged commits).
 
 ### Required CI secrets
 
@@ -382,7 +432,6 @@ We use **GitLab CI** with a macOS runner (see `.gitlab-ci.yml`).
 |---------------------------|------------------------------------|
 | `APP_STORE_CONNECT_KEY`   | App Store Connect API key (JWT).   |
 | `MATCH_PASSWORD`          | fastlane match cert repo password. |
-| `SLACK_WEBHOOK`           | Build status notifications.        |
 
 ---
 
@@ -422,22 +471,48 @@ synapse-chat/
 ├── Synapse Chat/
 │   ├── Synapse_ChatApp.swift          # @main entry
 │   ├── ContentView.swift              # root view
+│   ├── SynapseAppDelegate.swift       # APNs token delivery
 │   ├── Info.plist
 │   ├── Synapse_Chat.entitlements
+│   ├── Helpers/
+│   │   ├── PlatformColors.swift       # semantic colors + ThemeMode
+│   │   ├── LanguageCatalog.swift      # 20-language catalog
+│   │   └── DebouncedSearch.swift       # search debouncing helper
+│   ├── Managers/
+│   │   ├── AuthManager.swift          # login/session state
+│   │   ├── PushManager.swift          # APNs + inline reply
+│   │   ├── FileDownloadManager.swift  # attachment download/cache
+│   │   └── LoginRateLimiter.swift     # brute-force protection
+│   ├── Models/
+│   │   ├── ChatMessage.swift
+│   │   ├── ChatFile.swift
+│   │   ├── ChatStatus.swift
+│   │   ├── UserInfo.swift
+│   │   ├── MemoryEntry.swift
+│   │   ├── MemoryStats.swift
+│   │   └── AppSettings.swift
+│   ├── Network/
+│   │   ├── SynapseAPI.swift           # REST client
+│   │   ├── KeychainHelper.swift       # JWT + Mind Key storage
+│   │   └── UITestMockURLProtocol.swift # UI test mock
+│   ├── ViewModels/
+│   │   ├── ChatViewModel.swift
+│   │   └── SettingsViewModel.swift
+│   ├── Views/
+│   │   ├── LoginView.swift
+│   │   ├── ChatView.swift
+│   │   ├── MessageBubbleView.swift
+│   │   ├── SettingsView.swift
+│   │   ├── MemoryBrowserView.swift
+│   │   ├── FilePreviewView.swift
+│   │   └── StatusLEDView.swift
 │   ├── Resources/
 │   │   ├── en.lproj/Localizable.strings
 │   │   ├── de.lproj/Localizable.strings
 │   │   └── ... (20 languages)
 │   └── Assets.xcassets/
-├── Synapse ChatTests/                 # Unit tests
+├── Synapse ChatTests/                 # Unit tests (100+ tests)
 ├── Synapse ChatUITests/               # UI tests
-├── web/                               # Landing + privacy + support pages
-│   ├── index.html
-│   ├── privacy.html
-│   ├── privacy_appletv.html
-│   ├── support.html
-│   ├── .htaccess
-│   └── synapse-logo.svg
 ├── documentation/
 │   ├── user-guide.md
 │   └── aso/

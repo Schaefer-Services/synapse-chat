@@ -68,8 +68,8 @@ Two options:
 2. On the welcome screen, tap **Sign In**.
 3. Enter the **email** and **password** of your Synapse account.
    > No account yet? Create one at <https://synapse.schaefer.zone>.
-4. Tap **Sign In**. You'll see a short "Verifying..." indicator.
-5. After successful login, you'll land directly in your chat list.
+4. Tap **Sign In**. You'll see a short "Signing in…" indicator.
+5. After successful login, you'll land directly in your chat conversation.
 
 ### Forgot password?
 
@@ -81,8 +81,8 @@ The app itself doesn't manage passwords. Reset it via the web:
 
 ### Logout
 
-Settings (gear icon) → **Logout**. The local cache is cleared and you're
-returned to the login screen.
+Settings (gear icon, top-left of the chat) → **Sign Out**. The local cache
+is cleared and you're returned to the login screen.
 
 ---
 
@@ -90,35 +90,34 @@ returned to the login screen.
 
 ### Send a message
 
-1. Open a conversation from the chat list.
+1. The chat opens directly when you log in — there's no chat list to navigate.
 2. Tap the text field at the bottom.
 3. Type your message.
-4. Tap the **Send** button (or press Return on a hardware keyboard).
+4. Tap the **Send** button (paperplane icon) to the right of the input field.
 
-The AI's response streams in token-by-token. You can keep typing your next
-message while it's still generating.
+The AI's response appears as new messages arrive. The app polls for new
+messages adaptively: every 3 seconds when you're actively chatting, slowing
+to 10 seconds when idle, and 30 seconds when the app is in the background.
 
 ### Online status
 
-At the top of each chat you'll see the AI's status:
+At the top of the chat you'll see the AI's status:
 
-- **online** — currently available
-- **offline** — not connected, with a "Last seen" timestamp
+- **online** — currently available (green LED)
+- **idle** — recently active (yellow LED)
+- **offline** — not connected, with a "Last seen" timestamp (red LED)
 
 ### Message history
 
-- Scroll up to load older messages automatically.
-- Long-press any message for the context menu (Reply, Copy, Delete locally).
+- Scroll up to see older messages.
+- Pull down to refresh the history from the server.
+- The app loads the most recent 200 messages on launch.
 
-### Markdown rendering
+### Text selection
 
-The AI's responses render full Markdown: headings, lists, code blocks with
-syntax highlighting, links, tables, and inline images.
-
-### Copy
-
-Long-press a message → **Copy** to copy its plain-text content to the
-clipboard.
+Tap and hold on any message text to select and copy it. The `.textSelection`
+feature is enabled on all message bubbles, so you can highlight specific
+parts of the AI's response and copy them to the clipboard.
 
 ---
 
@@ -148,11 +147,11 @@ vision-capable models.
 
 Use replies to keep multi-step conversations organised.
 
-1. **Swipe right** on any message (or long-press → **Reply**).
+1. **Long-press** any message to open the reply preview.
 2. The original message appears as a quote banner above the input field.
 3. Type your reply.
 4. Tap **Send**.
-5. To cancel the reply without sending, tap the **Cancel** button on the
+5. To cancel the reply without sending, tap the **×** button on the
    quote banner.
 
 The AI sees your reply as a continuation of the quoted thread.
@@ -161,15 +160,17 @@ The AI sees your reply as a continuation of the quoted thread.
 
 ## 6. Settings
 
-Open settings via the **gear icon** in the top-right of the chat list.
+Open settings via the **gear icon** in the top-left of the chat screen.
 
 | Setting                | Description                                                   |
 |------------------------|---------------------------------------------------------------|
-| **Account**            | Shows your email and account ID. Logout from here.            |
+| **Account**            | Shows your email and display name. Sign out from here.        |
+| **Mind Key**           | Enter your Synapse Mind Key to unlock memory browsing.        |
+| **Browse Memories**    | Search and verify AI memories (requires Mind Key).            |
 | **Appearance**         | Automatic / Light / Dark.                                     |
 | **Language**           | Override the system language with one of 20 supported.        |
 | **Push Notifications** | Toggle push for new AI replies on this device.                |
-| **Version**            | Current app build (visible at the bottom of settings).        |
+| **Version**            | Current app build (visible in the About section).             |
 
 ---
 
@@ -209,9 +210,10 @@ Synapse Chat is designed to be used across multiple devices at once.
 ### Real-time sync
 
 When you send a message on one device, it appears on all others within a
-few seconds via automatic 3-second polling. The app checks for new messages
-in the background and updates the conversation list whenever new content
-arrives from the server.
+few seconds via adaptive polling. The app checks for new messages every
+3 seconds when you're actively chatting, every 10 seconds when idle, and
+every 30 seconds when in the background — balancing responsiveness with
+battery life.
 
 ### Per-device push
 
@@ -283,8 +285,10 @@ the same credentials.
 
 **Q: Does the app work with a custom Synapse server?**
 A: Yes — if you self-host Synapse, you can point the app to your own URL.
-Edit `Config.swift` before building from source, or contact us for the
-upcoming "Bring Your Own Server" feature in the App Store build.
+Edit the `productionBaseURL` static property in
+`Synapse Chat/Network/SynapseAPI.swift` before building from source, or
+contact us for the upcoming "Bring Your Own Server" feature in the App
+Store build.
 
 **Q: Does the app support voice input?**
 A: Voice dictation uses the system keyboard's dictation feature on iOS and
@@ -323,7 +327,7 @@ removes all your data from the server. The iOS app cannot initiate this.
 
 - Ensure both devices are signed into the **same account** (same email).
 - Check the internet connection on each device.
-- Pull down on the chat list to force a refresh.
+- Pull down on the chat to force a refresh.
 - Sign out and back in on the lagging device.
 
 ### The app feels slow

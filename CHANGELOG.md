@@ -9,6 +9,92 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 
 ## [Unreleased]
 
+### Documentation
+- **README API endpoints corrected to match actual code.** The README
+  documented fictional `/api/auth/login`, `/api/chats/{id}/messages`,
+  `/api/files`, `/api/push/register`, and `/api/users/{id}/presence`
+  endpoints that never existed in the codebase. The actual endpoints
+  used by `SynapseAPI.swift` are `/login`, `/logout`, `/chat/history`,
+  `/chat/send`, `/chat/upload`, `/chat/file/:id`, `/chat/files/:messageId`,
+  `/chat/status`, `/chat/unread`, `/push/subscribe`, `/push/unsubscribe`,
+  `/memory`, `/memory/search`, `/memory/stats`, `/memory/:id/verify`,
+  `/memory/:id/unverify`. Updated the entire API section with the real
+  endpoints, request/response shapes, and auth requirements.
+  (Zyklus G — Documentation, Bug G.1)
+- **WebSocket/streaming claim removed from README.** The README claimed
+  "Real-time streaming responses (token-by-token)" and documented a
+  `WS /api/chats/{id}/stream` endpoint. The app uses adaptive HTTP
+  polling (3s active / 10s idle / 30s background — see Bug E.5) and
+  has no WebSocket or streaming support. Corrected the feature list
+  and architecture description.
+  (Zyklus G — Documentation, Bug G.2)
+- **Architecture diagram updated with real service names.** The diagram
+  showed fictional `APIClient`, `PushService`, `PollingClient`,
+  `KeychainStore` services. The actual classes are `SynapseAPI`,
+  `PushManager`, `FileDownloadManager`, `KeychainHelper`,
+  `LoginRateLimiter`, `DebouncedSearch`. Updated the diagram and
+  layers table.
+  (Zyklus G — Documentation, Bug G.3)
+- **SwiftData references removed.** The README mentioned "SwiftData /
+  @Model" in the model layer and "SwiftData / URLSess" in the service
+  layer. The app uses only `Codable` structs, `UserDefaults`, and
+  `Keychain` — no SwiftData. Corrected both references.
+  (Zyklus G — Documentation, Bug G.4)
+- **`Config.swift` references replaced with `SynapseAPI.productionBaseURL`.**
+  The README and user-guide both told users to "edit `Config.swift`" to
+  change the server URL. No `Config.swift` file exists — the server URL
+  is `SynapseAPI.productionBaseURL` (a `static let` in `SynapseAPI.swift`).
+  Corrected both documents.
+  (Zyklus G — Documentation, Bugs G.5, G.15, G.16)
+- **`web/` folder removed from project structure listing.** Commit
+  `b9643a1` deleted the `/web` folder, but the README still listed it
+  in the project structure tree. Removed the stale entry.
+  (Zyklus G — Documentation, Bug G.6)
+- **Polling description updated to reflect adaptive intervals.** The
+  README said "3-second polling" (fixed). Zyklus E introduced adaptive
+  polling: 3s active, 10s idle, 30s background. Updated the API
+  section and key files table.
+  (Zyklus G — Documentation, Bug G.7)
+- **Key Files table expanded with missing files.** The table was
+  missing `DebouncedSearch.swift`, `LoginRateLimiter.swift`,
+  `SynapseAppDelegate.swift`, `MemoryBrowserView.swift`,
+  `FilePreviewView.swift`, and `MemoryEntry.swift`. Added all six.
+  (Zyklus G — Documentation, Bug G.8)
+- **Info.plist table corrected.** The README claimed
+  `NSAppTransportSecurity | enforces HTTPS`, but the Info.plist
+  contains no `NSAppTransportSecurity` key (iOS default ATS applies:
+  HTTPS-only with TLS 1.2+). Also added the missing `fetch` entry
+  under `UIBackgroundModes`. Updated the table to match reality.
+  (Zyklus G — Documentation, Bug G.9)
+- **CI/CD pipeline stages corrected.** The README listed 6 stages
+  (lint, test, build, screenshot, beta, release), but `.gitlab-ci.yml`
+  defines only 4 (lint, test, build, publish). Removed the fictional
+  "screenshot" and "release" stages and renamed "beta" to "publish".
+  (Zyklus G — Documentation, Bug G.10)
+- **User-guide: chat-list references corrected.** The user-guide
+  described a "chat list" and "open a conversation from the chat list",
+  but the app has a single chat — it opens directly into the
+  conversation. Corrected all chat-list references.
+  (Zyklus G — Documentation, Bug G.11)
+- **User-guide: reply interaction corrected.** The user-guide said
+  "Swipe right on any message (or long-press → Reply)", but the code
+  uses long-press only (no swipe gesture). Corrected to "Long-press
+  any message".
+  (Zyklus G — Documentation, Bug G.12)
+- **User-guide: Markdown rendering claim removed.** The user-guide
+  claimed "The AI's responses render full Markdown: headings, lists,
+  code blocks with syntax highlighting, links, tables, and inline
+  images." The code uses a plain `Text(message.content)` — no Markdown
+  rendering. Corrected to "The AI's responses are displayed as plain
+  text with text selection enabled."
+  (Zyklus G — Documentation, Bug G.13)
+- **User-guide: Copy context-menu claim corrected.** The user-guide
+  described a "Long-press → Copy" context menu, but the code's
+  long-press only triggers Reply. Text copying is available via
+  `.textSelection(.enabled)` on the Text view. Corrected the
+  description.
+  (Zyklus G — Documentation, Bug G.14)
+
 ### Removed
 - **`/web` folder deleted from this repo.** The 5 static HTML files
   (`index.html`, `privacy.html`, `privacy_appletv.html`, `support.html`,
