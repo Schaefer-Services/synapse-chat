@@ -2642,4 +2642,188 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertEqual(vm.messages.count, 1,
                        "Should have appended the sent message")
     }
+
+    // MARK: - Additional Edge-Case Tests (Zyklus F, Iteration 3)
+
+    // --- Bug F.11: FileDownloadManager with extensionless filename ---
+
+    /// Verifies that FileDownloadManager handles filenames without
+    /// extensions correctly (e.g. "README" instead of "README.txt").
+    @MainActor
+    func testFileDownloadManagerExtensionlessFilename() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "test-jwt")
+        let manager = FileDownloadManager(api: api)
+
+        MockURLProtocol.handler = { request in
+            let data = Data("no-ext-content".utf8)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200,
+                                           httpVersion: nil, headerFields: nil)!
+            return (data, response)
+        }
+
+        let file = ChatFile(id: 888, message_id: 1, filename: "README",
+                            mime_type: "text/plain", file_size: 15)
+        let url = try await manager.downloadAndCache(file)
+        XCTAssertEqual(url.lastPathComponent, "README",
+                       "Extensionless filename should be preserved")
+
+        // Download the same file again — should get "README (1)".
+        let url2 = try await manager.downloadAndCache(file)
+        XCTAssertEqual(url2.lastPathComponent, "README (1)",
+                       "Extensionless filename collision should produce 'README (1)'")
+
+        // Clean up.
+        manager.clearCache()
+    }
+
+    // --- Bug F.12: ChatFile edge cases ---
+
+    /// Verifies ChatFile.formattedSize with various edge cases including
+    /// zero and exactly-at-boundary values.
+    func testChatFileFormattedSizeEdgeCases() {
+        let zero = ChatFile(id: 1, message_id: 1, filename: "empty.txt",
+                            mime_type: "text/plain", file_size: 0)
+        XCTAssertEqual(zero.formattedSize, "0 B",
+                       "Zero bytes should show as '0 B'")
+
+        let exactly1024 = ChatFile(id: 2, message_id: 1, filename: "1k.bin",
+                                   mime_type: "application/octet-stream", file_size: 1024)
+        XCTAssertEqual(exactly1024.formattedSize, "1.0 KB",
+                       "Exactly 1024 bytes should show as '1.0 KB'")
+
+        let exactly1MB = ChatFile(id: 3, message_id: 1, filename: "1mb.bin",
+                                  mime_type: "application/octet-stream", file_size: 1024 * 1024)
+        XCTAssertEqual(exactly1MB.formattedSize, "1.0 MB",
+                       "Exactly 1MB should show as '1.0 MB'")
+    }
+
+    // --- Bug F.13: ChatFile.systemImageName case-insensitivity ---
+
+    /// Verifies ChatFile.systemImageName handles uppercase MIME types.
+    func testChatFileSystemImageNameCaseInsensitive() {
+        let upperPDF = ChatFile(id: 1, message_id: 1, filename: "doc.pdf",
+                                mime_type: "APPLICATION/PDF", file_size: 100)
+        XCTAssertEqual(upperPDF.systemImageName, "doc.text.fill",
+                       "Uppercase 'APPLICATION/PDF' should map to doc.text.fill")
+
+        let mixedHTML = ChatFile(id: 2, message_id: 1, filename: "page.html",
+                                 mime_type: "Text/HTML", file_size: 100)
+        XCTAssertEqual(mixedHTML.systemImageName, "globe",
+                       "Mixed-case 'Text/HTML' should map to globe (html checked before text)")
+
+        let upperImage = ChatFile(id: 3, message_id: 1, filename: "img.PNG",
+                                  mime_type: "IMAGE/PNG", file_size: 100)
+        XCTAssertEqual(upperImage.systemImageName, "photo",
+                       "Uppercase 'IMAGE/PNG' should map to photo")
+    }
+
+    // --- Bug F.14: SynapseAPI.clamp edge cases (value=0 passes through) ---
+
+    /// Verifies that SynapseAPI passes limit=0 through to the URL
+    /// (clamp(0, upperBound: 200) should return 0, not 1).
+    /// This was previously a bug where min(max(0, 1), 200) = 1.
+    func testSynapseAPIClampPassesZeroThrough() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "test-jwt")
+
+        var capturedURL: URL?
+        MockURLProtocol.handler = { request in
+            capturedURL = request.url
+            let body: [String: Any] = ["messages": [], "count": 0]
+            let data = try! JSONSerialization.data(withJSONObject: body)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200,
+                                           httpVersion: nil, headerFields: nil)!
+            return (data, response)
+        }
+
+        _ = try await api.getChatHistory(limit: 0)
+        XCTAssertNotNil(capturedURL, "Request should have been made")
+        XCTAssertTrue(capturedURL?.absoluteString.contains("limit=0") ?? false,
+                      "limit=0 should be passed through to the URL (not clamped to 1)")
+    }
+
+    // --- Bug F.15: MemoryEntry edge cases ---
+
+    /// Verifies MemoryEntry.confidenceLabel handles nil and various
+    /// confidence values.
+    func testMemoryEntryConfidenceLabelEdgeCases() {
+        let noConfidence = MemoryEntry(
+            id: "1", content: "test", category: nil, tags: nil,
+            source: nil, confidence: nil, created_at: nil, updated_at: nil,
+            verified: nil
+        )
+        XCTAssertNil(noConfidence.confidenceLabel,
+                     "confidenceLabel should be nil when confidence is nil")
+
+        let zeroConfidence = MemoryEntry(
+            id: "2", content: "test", category: nil, tags: nil,
+            source: nil, confidence: 0.0, created_at: nil, updated_at: nil,
+            verified: nil
+        )
+        XCTAssertEqual(zeroConfidence.confidenceLabel, "0%",
+                       "0.0 confidence should show as '0%'")
+
+        let fullConfidence = MemoryEntry(
+            id: "3", content: "test", category: nil, tags: nil,
+            source: nil, confidence: 1.0, created_at: nil, updated_at: nil,
+            verified: nil
+        )
+        XCTAssertEqual(fullConfidence.confidenceLabel, "100%",
+                       "1.0 confidence should show as '100%'")
+
+        let halfConfidence = MemoryEntry(
+            id: "4", content: "test", category: nil, tags: nil,
+            source: nil, confidence: 0.856, created_at: nil, updated_at: nil,
+            verified: nil
+        )
+        XCTAssertEqual(halfConfidence.confidenceLabel, "85%",
+                       "0.856 confidence should show as '85%' (truncated, not rounded)")
+    }
+
+    /// Verifies MemoryEntry.isVerified handles nil verified field.
+    func testMemoryEntryIsVerifiedNilField() {
+        let nilVerified = MemoryEntry(
+            id: "1", content: "test", category: nil, tags: nil,
+            source: nil, confidence: nil, created_at: nil, updated_at: nil,
+            verified: nil
+        )
+        XCTAssertFalse(nilVerified.isVerified,
+                       "isVerified should default to false when verified is nil")
+
+        let falseVerified = MemoryEntry(
+            id: "2", content: "test", category: nil, tags: nil,
+            source: nil, confidence: nil, created_at: nil, updated_at: nil,
+            verified: false
+        )
+        XCTAssertFalse(falseVerified.isVerified,
+                       "isVerified should be false when verified is false")
+
+        let trueVerified = MemoryEntry(
+            id: "3", content: "test", category: nil, tags: nil,
+            source: nil, confidence: nil, created_at: nil, updated_at: nil,
+            verified: true
+        )
+        XCTAssertTrue(trueVerified.isVerified,
+                      "isVerified should be true when verified is true")
+    }
+
+    /// Verifies MemoryEntry.createdDate/updatedDate handle nil timestamps.
+    func testMemoryEntryDatesHandleNil() {
+        let noDates = MemoryEntry(
+            id: "1", content: "test", category: nil, tags: nil,
+            source: nil, confidence: nil, created_at: nil, updated_at: nil,
+            verified: nil
+        )
+        XCTAssertNil(noDates.createdDate, "createdDate should be nil when created_at is nil")
+        XCTAssertNil(noDates.updatedDate, "updatedDate should be nil when updated_at is nil")
+
+        let withDates = MemoryEntry(
+            id: "2", content: "test", category: nil, tags: nil,
+            source: nil, confidence: nil, created_at: 1700000000,
+            updated_at: 1700001000, verified: nil
+        )
+        XCTAssertNotNil(withDates.createdDate, "createdDate should not be nil when created_at is set")
+        XCTAssertNotNil(withDates.updatedDate, "updatedDate should not be nil when updated_at is set")
+    }
 }

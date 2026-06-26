@@ -74,6 +74,19 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
   regression that removed the guard would silently break fileless
   sends. Added a test verifying the delegation. (Zyklus F — Tests &
   Edge-Cases, Bug F.10)
+- **Additional edge-case tests for file handling and models.**
+  Added tests for:
+  - `FileDownloadManager` with extensionless filenames (e.g. "README")
+    and collision handling ("README (1)").
+  - `ChatFile.formattedSize` at exact boundaries (0 B, 1024 B, 1 MB).
+  - `ChatFile.systemImageName` case-insensitivity (uppercase MIME types
+    like "APPLICATION/PDF" and mixed-case "Text/HTML").
+  - `SynapseAPI.clamp` passing `limit=0` through to the URL (regression
+    test for a previous bug where 0 was silently rewritten to 1).
+  - `MemoryEntry.confidenceLabel` with nil, 0.0, 1.0, and 0.856 values.
+  - `MemoryEntry.isVerified` with nil, false, and true verified fields.
+  - `MemoryEntry.createdDate/updatedDate` with nil timestamps.
+  (Zyklus F — Tests & Edge-Cases, Bugs F.11-F.15)
 
 ### Performance
 - **Memory leak in `ChatViewModel.openFile` fixed.** The `Task` closure
