@@ -10,6 +10,15 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 ## [Unreleased]
 
 ### Fixed
+- **`ChatFile.systemImageName` branch order fixed: `text/html` now returns
+  `globe` (was `doc.text`).** The MIME type `text/html` contains both
+  the substring `"text"` and `"html"`. The model checked `contains("text")`
+  before `contains("html")`, so `text/html` matched the text branch and
+  returned the generic `doc.text` icon instead of the more specific `globe`.
+  Reordered so `html` is checked first. Also added a guard for empty MIME
+  type that returns `doc` (was previously falling through to the same
+  default but now explicit). The new `testChatFileSystemImageNameMapping`
+  table-driven test caught this regression.
 - **Build regression: `.scrollDismissesKeyboard` was iOS 16+ but the project
   targets iOS 15.0+.** Commit `c5ce99f` introduced the modifier without a
   runtime guard, breaking the iOS 15 build and failing two CI pipelines

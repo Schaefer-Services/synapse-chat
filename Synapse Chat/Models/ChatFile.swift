@@ -39,16 +39,24 @@ nonisolated struct ChatFile: Codable, Identifiable, Equatable, Sendable {
     }
 
     /// SF Symbol name matching the file type for list/icon rendering.
+    ///
+    /// Branch order matters: more specific MIME types must be checked
+    /// before more general ones. For example, `text/html` contains both
+    /// "text" and "html" — the `html` branch must come first so the icon
+    /// is `globe` (not `doc.text`).
     var systemImageName: String {
         let mime = mime_type.lowercased()
+        if mime.isEmpty { return "doc" }
         if mime.hasPrefix("image/") { return "photo" }
         if mime.hasPrefix("video/") { return "film" }
         if mime.hasPrefix("audio/") { return "music.note" }
         if mime.contains("pdf") { return "doc.text.fill" }
         if mime.contains("zip") || mime.contains("compressed") { return "archivebox" }
         if mime.contains("json") { return "curlybraces" }
-        if mime.contains("text") { return "doc.text" }
+        // html must be checked before the generic "text" branch because
+        // "text/html" contains both substrings.
         if mime.contains("html") { return "globe" }
+        if mime.contains("text") { return "doc.text" }
         return "doc"
     }
 
