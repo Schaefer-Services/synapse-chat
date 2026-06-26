@@ -24,7 +24,7 @@ struct SettingsView: View {
     @State private var hasMindKey: Bool = false
     @State private var showMindKeySection: Bool = false
 
-    private let api = SynapseAPI()
+    private let api = SynapseAPI.shared
 
     var body: some View {
         NavigationView {

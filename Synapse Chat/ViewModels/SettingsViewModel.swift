@@ -34,7 +34,7 @@ final class SettingsViewModel: ObservableObject {
 
     // MARK: - Private
 
-    private let api = SynapseAPI()
+    private let api = SynapseAPI.shared
     private var persistTask: Task<Void, Never>?
 
     /// UserDefaults keys.

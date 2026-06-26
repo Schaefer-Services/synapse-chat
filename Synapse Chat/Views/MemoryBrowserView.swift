@@ -32,8 +32,9 @@ struct MemoryBrowserView: View {
     @State private var error: String?
     @State private var hasMindKey: Bool = false
     @State private var selectedMemory: MemoryEntry?
+    @StateObject private var debouncedSearch = DebouncedSearch(delay: 0.4)
 
-    private let api = SynapseAPI()
+    private let api = SynapseAPI.shared
 
     var body: some View {
         NavigationView {
@@ -77,11 +78,18 @@ struct MemoryBrowserView: View {
                 }
             }
             .onChange(of: searchText) { newValue in
+                // Bug E.2: Debounce search to avoid firing an API call on
+                // every keystroke. The DebouncedSearch helper coalesces rapid
+                // changes into a single emission after a 400ms quiet period.
+                debouncedSearch.schedule(newValue)
+            }
+            // Observe the debounced query for the actual API call.
+            .onChange(of: debouncedSearch.debouncedQuery) { query in
                 Task {
-                    if newValue.trimmingCharacters(in: .whitespaces).isEmpty {
+                    if query.trimmingCharacters(in: .whitespaces).isEmpty {
                         await loadMemories()
                     } else {
-                        await searchMemories(query: newValue)
+                        await searchMemories(query: query)
                     }
                 }
             }

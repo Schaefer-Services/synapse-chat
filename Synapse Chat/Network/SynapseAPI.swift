@@ -134,6 +134,16 @@ final class SynapseAPI: Sendable {
     nonisolated static let productionBaseURL: URL = URL(string: "https://synapse.schaefer.zone")
         ?? URL(fileURLWithPath: "/")
 
+    /// Shared singleton for production use. Views and ViewModels that
+    /// don't need a custom session should use this instead of creating
+    /// their own `SynapseAPI()` instance. This avoids redundant
+    /// `URLSession`, `JSONEncoder`, `JSONDecoder`, and `KeychainHelper`
+    /// allocations and enables TCP connection reuse across the app.
+    ///
+    /// Tests should continue to create custom instances with injected
+    /// mock sessions rather than using the shared instance.
+    nonisolated static let shared = SynapseAPI()
+
     /// Maximum size of a single file attachment, in bytes.
     ///
     /// This is the **single source of truth** for the per-file upload

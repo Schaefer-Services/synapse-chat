@@ -79,6 +79,19 @@ struct ChatView: View {
         .onDisappear {
             viewModel.stopPolling()
         }
+        // Bug E.5: Track foreground/background state for adaptive polling.
+        // When the app moves to the background, the poll interval increases
+        // from 3s/10s to 30s to save battery. When it returns to the
+        // foreground, the interval drops back and an immediate poll fires
+        // to catch up on missed messages.
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            viewModel.setForegrounded(false)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            viewModel.setForegrounded(true)
+        }
+        #endif
         // Bug B.3: Observe push-notification taps to refresh the chat
         // and show the latest reply. Posted by PushManager when the user
         // taps a notification (not the inline-reply action).

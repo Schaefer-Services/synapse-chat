@@ -50,9 +50,38 @@ final class ChatViewModel: ObservableObject {
     /// also suppressed legitimate polls during initial history load.
     private var isPolling = false
     private var lastSeenMessageId: Int = 0
+    /// Set of known message IDs for O(1) duplicate detection in
+    /// `appendIfNew`. Kept in sync with the `messages` array.
+    private var knownMessageIds: Set<Int> = []
 
-    /// Interval in seconds between poll calls (spec: alle 3 Sekunden).
-    private let pollInterval: TimeInterval = 3.0
+    /// Interval in seconds between poll calls. Adaptive to reduce battery
+    /// drain during inactivity (Bug E.5):
+    /// - Active (user sent a message in the last 60s): 3s
+    /// - Idle (no user activity for 60s): 10s
+    /// - Background (app moved to background): 30s
+    /// `internal` (not `private`) so `@testable import` tests can
+    /// verify adaptive intervals.
+    var pollInterval: TimeInterval {
+        let elapsed = Date().timeIntervalSince(lastUserActivity)
+        if elapsed < 60 {
+            return 3.0   // Active
+        } else {
+            return 10.0  // Idle
+        }
+    }
+
+    /// Background poll interval (when the app is not in the foreground).
+    /// `internal` for test access.
+    let backgroundPollInterval: TimeInterval = 30.0
+
+    /// Timestamp of the last user activity (sending a message, loading
+    /// history). Used to determine the adaptive poll interval.
+    /// `internal` for test access.
+    var lastUserActivity: Date = .distantPast
+
+    /// Whether the app is currently in the foreground.
+    /// `internal` for test access.
+    var isForegrounded: Bool = true
 
     // MARK: - Init
 
@@ -79,10 +108,12 @@ final class ChatViewModel: ObservableObject {
     func loadHistory() async {
         isLoading = true
         error = nil
+        lastUserActivity = Date()
         do {
             let history = try await api.getChatHistory(limit: 200)
             // API returns oldest-first; ensure stable order by id.
             self.messages = history.sorted(by: { $0.id < $1.id })
+            self.knownMessageIds = Set(self.messages.map(\.id))
             if let last = messages.last {
                 self.lastSeenMessageId = last.id
             }
@@ -105,6 +136,7 @@ final class ChatViewModel: ObservableObject {
 
         isSending = true
         error = nil
+        lastUserActivity = Date()
 
         let replyId = replyTo?.id
         replyTo = nil
@@ -152,6 +184,7 @@ final class ChatViewModel: ObservableObject {
 
         isSending = true
         error = nil
+        lastUserActivity = Date()
 
         let replyId = replyTo?.id
         replyTo = nil
@@ -219,21 +252,34 @@ final class ChatViewModel: ObservableObject {
 
     // MARK: - Polling
 
-    /// Starts a 3-second poll loop that fetches new messages and
+    /// Starts an adaptive poll loop that fetches new messages and
     /// refreshes the agent status. Implemented as a structured
     /// `Task` that loops with `Task.sleep` so it is cancellable and
     /// cooperates with SwiftUI's lifecycle. Calling `startPolling`
     /// while a loop is already running is a no-op.
+    ///
+    /// The poll interval adapts based on user activity (Bug E.5):
+    /// - Active (sent a message in the last 60s): 3s
+    /// - Idle (no activity for 60s+): 10s
+    /// - Background (app not in foreground): 30s
     func startPolling() {
         guard pollTask == nil else { return }
         pollTask = Task { @MainActor [weak self] in
             // Loop until the task is cancelled or `self` is released.
-            // Each iteration sleeps for `pollInterval`, then polls.
-            // Cancellation is observed via `Task.isCancelled` and the
-            // throwing variant of `Task.sleep`.
+            // Each iteration sleeps for the current adaptive interval,
+            // then polls. Cancellation is observed via `Task.isCancelled`
+            // and the throwing variant of `Task.sleep`.
             while !Task.isCancelled {
+                let interval: TimeInterval
+                if let self = self {
+                    interval = self.isForegrounded
+                        ? self.pollInterval
+                        : self.backgroundPollInterval
+                } else {
+                    interval = 3.0
+                }
                 do {
-                    try await Task.sleep(nanoseconds: UInt64(self?.pollInterval ?? 3.0) * 1_000_000_000)
+                    try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 } catch {
                     // Sleep throws CancellationError on cancel — exit loop.
                     return
@@ -249,6 +295,20 @@ final class ChatViewModel: ObservableObject {
     func stopPolling() {
         pollTask?.cancel()
         pollTask = nil
+    }
+
+    /// Updates the foreground state for adaptive polling. When the app
+    /// moves to the background, the poll interval increases to 30s to
+    /// reduce battery drain. When it returns to the foreground, the
+    /// interval drops back to 3s (or 10s if idle).
+    func setForegrounded(_ foreground: Bool) {
+        isForegrounded = foreground
+        if foreground {
+            // Refresh immediately when returning to foreground to
+            // catch up on any messages received during background.
+            lastUserActivity = Date()
+            Task { await pollForNewMessages() }
+        }
     }
 
     /// Single poll tick. Fetches messages newer than `lastSeenMessageId`,
@@ -328,23 +388,26 @@ final class ChatViewModel: ObservableObject {
     func openFile(_ file: ChatFile) {
         guard downloadingFile == nil else { return }  // prevent duplicate taps
         downloadingFile = file
-        Task {
+        Task { [weak self] in
+            guard let self = self else { return }
             do {
-                let localURL = try await downloadManager.downloadAndCache(file)
-                previewItem = PreviewItem(url: localURL)
+                let localURL = try await self.downloadManager.downloadAndCache(file)
+                self.previewItem = PreviewItem(url: localURL)
             } catch {
                 self.error = "Could not open \(file.filename): \(error.localizedDescription)"
             }
-            downloadingFile = nil
+            self.downloadingFile = nil
         }
     }
 
     // MARK: - Helpers
 
     /// Appends a message only if its id is not already present, then
-    /// re-sorts to keep the array in stable id order.
+    /// re-sorts to keep the array in stable id order. Uses `knownMessageIds`
+    /// for O(1) duplicate detection instead of scanning the array.
     private func appendIfNew(_ message: ChatMessage) {
-        if messages.contains(where: { $0.id == message.id }) { return }
+        if knownMessageIds.contains(message.id) { return }
+        knownMessageIds.insert(message.id)
         messages.append(message)
         messages.sort(by: { $0.id < $1.id })
     }
