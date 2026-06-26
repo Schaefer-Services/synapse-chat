@@ -8,8 +8,15 @@
 //  - Email TextField + Password SecureField
 //  - Sign-in button (async via AuthManager.login)
 //  - Loading indicator on the button while submitting
-//  - Inline error message (from auth.error)
+//  - Inline error message (from auth.error or local email-validation)
 //  - Link to the Synapse website at the bottom
+//
+//  Email validation:
+//  The email field is validated locally with a simple regex before
+//  the network call is allowed. This avoids making a futile round-trip
+//  to the backend for obviously-invalid inputs like "abc" or "a@b". The
+//  regex is intentionally pragmatic (matches the spec's "local-part@domain.tld"
+//  shape) rather than RFC-5322-strict — the backend has the final say.
 //
 
 import SwiftUI
@@ -21,6 +28,7 @@ struct LoginView: View {
     @State private var email: String = ""
     @State private var password: String = ""
     @State private var isSubmitting: Bool = false
+    @State private var localError: String? = nil
     @FocusState private var focusedField: Field?
 
     private enum Field: Hashable {
@@ -65,6 +73,10 @@ struct LoginView: View {
                         .submitLabel(.next)
                         .onSubmit { focusedField = .password }
                         .accessibilityIdentifier("login.email")
+                        .onChange(of: email) { _ in
+                            // Clear local error as soon as the user edits.
+                            if localError != nil { localError = nil }
+                        }
 
                     SecureField("Password", text: $password)
                         .textContentType(.password)
@@ -95,7 +107,9 @@ struct LoginView: View {
                     .disabled(!canSubmit)
                     .accessibilityIdentifier("login.button")
 
-                    if let error = auth.error {
+                    // Show the local validation error if present, else
+                    // fall back to the auth manager's error.
+                    if let error = localError ?? auth.error {
                         HStack(alignment: .top, spacing: 6) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundColor(.red)
@@ -155,19 +169,62 @@ struct LoginView: View {
 
     // MARK: - Helpers
 
+    /// True when the form is submittable: email + password non-empty,
+    /// email passes local validation, and no submission is in flight.
     private var canSubmit: Bool {
         !email.trimmingCharacters(in: .whitespaces).isEmpty
             && !password.isEmpty
             && !isSubmitting
+            && Self.isValidEmail(email)
+    }
+
+    /// Pragmatic email validator. Matches the spec's
+    /// "local-part@domain.tld" shape: non-whitespace local-part, "@",
+    /// non-whitespace domain, ".", non-whitespace TLD of at least 2 chars.
+    ///
+    /// This is intentionally NOT RFC-5322-strict — the backend has the
+    /// final say. The goal is to reject obviously-invalid inputs like
+    /// "abc" or "a@b" before they hit the network.
+    ///
+    /// Marked `static` so it can be unit-tested directly.
+    static func isValidEmail(_ email: String) -> Bool {
+        let trimmed = email.trimmingCharacters(in: .whitespaces)
+        guard trimmed.count >= 5 else { return false }  // "a@b.c" = 5 chars minimum
+        // Pattern: ^\S+@\S+\.\S{2,}$
+        // - \S+ : one or more non-whitespace chars (local part)
+        // - @   : literal @
+        // - \S+ : one or more non-whitespace chars (domain)
+        // - \.  : literal dot
+        // - \S{2,} : TLD of at least 2 non-whitespace chars
+        let pattern = #"^\S+@\S+\.\S{2,}$"#
+        return trimmed.range(of: pattern, options: .regularExpression) != nil
     }
 
     private func submit() async {
-        guard canSubmit else { return }
+        guard !isSubmitting else { return }
         // Dismiss the keyboard before submitting.
         focusedField = nil
+
+        // Local validation: reject obviously-invalid emails before
+        // making a network call. The error message is shown inline.
+        let trimmedEmail = email.trimmingCharacters(in: .whitespaces)
+        guard !trimmedEmail.isEmpty else {
+            localError = "Please enter your email address."
+            return
+        }
+        guard !password.isEmpty else {
+            localError = "Please enter your password."
+            return
+        }
+        guard Self.isValidEmail(trimmedEmail) else {
+            localError = "Please enter a valid email address."
+            return
+        }
+
         isSubmitting = true
+        localError = nil
         defer { isSubmitting = false }
-        await auth.login(email: email.trimmingCharacters(in: .whitespaces), password: password)
+        await auth.login(email: trimmedEmail, password: password)
     }
 }
 

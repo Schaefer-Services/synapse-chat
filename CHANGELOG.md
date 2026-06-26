@@ -18,6 +18,14 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
   View-extension shim that applies `.scrollDismissesKeyboard(.interactively)`
   on iOS 16+ and is a no-op on iOS 15 (the existing `.onTapGesture`
   fallback handles tap-to-dismiss there). macOS branch is also a no-op.
+- **`LoginView` now validates email format before allowing submission.**
+  Previously `canSubmit` only checked non-empty, so the user could type
+  "abc" and the app would make a futile network call to the backend. The
+  fix added a static `LoginView.isValidEmail(_:)` validator (pragmatic
+  regex: `^\S+@\S+\.\S{2,}$`) that gates both the submit button's
+  enabled state and the `submit()` function's early-return. Invalid
+  emails show an inline "Please enter a valid email address." message.
+  The validator trims surrounding whitespace before checking.
 - **`SynapseAPI.clamp` no longer silently rewrites `limit=0` to `limit=1`.**
   The previous `min(max(value, 1), upperBound)` was a foot-gun for callers
   who legitimately wanted 0 items. The fix clamps to `[0, upperBound]`.
@@ -109,6 +117,12 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
   directly, making the model the single source of truth.
 
 ### Added (Tests)
+- `testIsValidEmailAcceptsStandardAddresses`, `testIsValidEmailRejectsEmptyAndWhitespace`,
+  `testIsValidEmailRejectsNoAtSign`, `testIsValidEmailRejectsNoDomain`,
+  `testIsValidEmailRejectsNoTLD`, `testIsValidEmailRejectsTooShortTLD`,
+  `testIsValidEmailRejectsWhitespaceInAddress`, `testIsValidEmailTrimsLeadingAndTrailingWhitespace`
+  — table-driven test of the new `LoginView.isValidEmail` validator
+  covering happy path + 7 rejection cases.
 - `testMakeRequestWithNonRootBaseURL`, `testMakeRequestWithRootBaseURL` —
   verify `URLComponents`-based URL construction works for both root and
   non-root base URLs (Bug 1.11 regression cover).

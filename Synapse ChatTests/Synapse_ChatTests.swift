@@ -747,6 +747,57 @@ final class Synapse_ChatTests: XCTestCase {
                        "fileExtension should be lowercased and without leading dot")
     }
 
+    // MARK: - LoginView.isValidEmail tests (Bug 1.15)
+
+    /// Regression test for Bug 1.15: LoginView.canSubmit previously only
+    /// checked non-empty, allowing obviously-invalid emails like "abc"
+    /// to trigger a network call. The fix added a static `isValidEmail`
+    /// validator that's testable in isolation.
+    func testIsValidEmailAcceptsStandardAddresses() {
+        XCTAssertTrue(LoginView.isValidEmail("alice@example.com"))
+        XCTAssertTrue(LoginView.isValidEmail("bob@synapse.schaefer.zone"))
+        XCTAssertTrue(LoginView.isValidEmail("user.name+tag@sub.example.org"))
+        XCTAssertTrue(LoginView.isValidEmail("a@b.co"))  // minimal length
+    }
+
+    func testIsValidEmailRejectsEmptyAndWhitespace() {
+        XCTAssertFalse(LoginView.isValidEmail(""))
+        XCTAssertFalse(LoginView.isValidEmail("   "))
+    }
+
+    func testIsValidEmailRejectsNoAtSign() {
+        XCTAssertFalse(LoginView.isValidEmail("abc"))
+        XCTAssertFalse(LoginView.isValidEmail("example.com"))
+    }
+
+    func testIsValidEmailRejectsNoDomain() {
+        XCTAssertFalse(LoginView.isValidEmail("alice@"))
+        XCTAssertFalse(LoginView.isValidEmail("alice@b"))
+    }
+
+    func testIsValidEmailRejectsNoTLD() {
+        // "alice@example" — no dot, no TLD
+        XCTAssertFalse(LoginView.isValidEmail("alice@example"))
+    }
+
+    func testIsValidEmailRejectsTooShortTLD() {
+        // "alice@example.c" — TLD is single char, our regex requires 2+
+        XCTAssertFalse(LoginView.isValidEmail("alice@example.c"))
+    }
+
+    func testIsValidEmailRejectsWhitespaceInAddress() {
+        // Whitespace anywhere in the address is invalid.
+        XCTAssertFalse(LoginView.isValidEmail("alice @example.com"))
+        XCTAssertFalse(LoginView.isValidEmail("alice@ example.com"))
+        XCTAssertFalse(LoginView.isValidEmail("alice@example .com"))
+    }
+
+    func testIsValidEmailTrimsLeadingAndTrailingWhitespace() {
+        // The validator trims before checking, so surrounding
+        // whitespace is OK and the address is accepted.
+        XCTAssertTrue(LoginView.isValidEmail("  alice@example.com  "))
+    }
+
     // MARK: - AuthManager tests
 
     @MainActor
