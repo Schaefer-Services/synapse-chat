@@ -16,11 +16,14 @@ import UniformTypeIdentifiers
 struct ChatView: View {
 
     @StateObject private var viewModel = ChatViewModel()
+    @StateObject private var downloadManager = FileDownloadManager()
 
     @State private var draftText: String = ""
     @State private var isShowingFilePicker = false
     @State private var pendingFiles: [URL] = []
     @State private var isShowingSettings = false
+    @State private var downloadingFile: ChatFile?
+    @State private var previewFileURL: URL?
     @FocusState private var inputIsFocused: Bool
 
     var body: some View {
@@ -64,6 +67,11 @@ struct ChatView: View {
             }
             .background(Color.appBackground)
         }
+        .overlay {
+            if let downloading = downloadingFile {
+                FileDownloadOverlay(filename: downloading.filename)
+            }
+        }
         #if os(iOS)
         .navigationViewStyle(.stack)
         #endif
@@ -86,6 +94,14 @@ struct ChatView: View {
         // navigation bar (replaces the former second tab).
         .sheet(isPresented: $isShowingSettings) {
             SettingsView()
+        }
+        // File preview sheet (QuickLook on iOS / open-in-default-app on
+        // macOS). Presented after `openFile` finishes downloading.
+        .sheet(item: $previewFileURL) { url in
+            FilePreviewView(fileURL: url, isPresented: Binding(
+                get: { previewFileURL != nil },
+                set: { if !$0 { previewFileURL = nil } }
+            ))
         }
     }
 
@@ -409,11 +425,51 @@ struct ChatView: View {
     }
 
     private func openFile(_ file: ChatFile) {
-        // The shared SynapseAPI can expose a signed download URL.
-        // For now we simply log; integration step can wire a real download.
-        #if DEBUG
-        print("[ChatView] open file: \(file.filename) (id=\(file.id))")
-        #endif
+        // Download the binary via SynapseAPI.downloadFile(id:), write it
+        // to the caches subdirectory, then present the platform preview.
+        // A loading indicator is shown via `downloadingFile` while the
+        // network request is in flight; errors surface through the
+        // existing error alert.
+        guard downloadingFile == nil else { return }  // prevent duplicate taps
+        downloadingFile = file
+        Task {
+            do {
+                let localURL = try await downloadManager.downloadAndCache(file)
+                previewFileURL = localURL
+            } catch {
+                viewModel.error = "Could not open \(file.filename): \(error.localizedDescription)"
+            }
+            downloadingFile = nil
+        }
+    }
+}
+
+// MARK: - File download overlay
+
+/// Semi-transparent overlay shown while a file attachment is being
+/// downloaded for preview. Prevents interaction with the underlying
+/// chat and gives immediate feedback that the tap was registered.
+private struct FileDownloadOverlay: View {
+    let filename: String
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.35)
+                .ignoresSafeArea()
+            VStack(spacing: 14) {
+                ProgressView()
+                    .controlSize(.large)
+                Text("Opening \(filename)…")
+                    .font(.callout)
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .padding(28)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Downloading \(filename)")
     }
 }
 

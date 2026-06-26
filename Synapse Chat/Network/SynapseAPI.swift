@@ -78,7 +78,8 @@ nonisolated enum SynapseAPIError: LocalizedError, Equatable, Sendable {
     case notFound
     /// 429 — client has been rate-limited.
     case rateLimited
-    /// 413 — uploaded file exceeds the 10 MB backend limit.
+    /// 413 — uploaded file exceeds the per-file attachment limit
+    /// (`SynapseAPI.maxAttachmentBytes`).
     case fileTooLarge
     /// Response was not valid HTTP or had no body where one was expected.
     case invalidResponse
@@ -97,7 +98,7 @@ nonisolated enum SynapseAPIError: LocalizedError, Equatable, Sendable {
         case .unauthorized:        return "Session expired. Please log in again."
         case .notFound:            return "Resource not found."
         case .rateLimited:         return "Too many requests. Please try again in a moment."
-        case .fileTooLarge:        return "File too large (max 10 MB)."
+        case .fileTooLarge:        return "File too large (max \(SynapseAPI.maxAttachmentMB) MB)."
         case .invalidResponse:     return "Invalid response from server."
         case .httpError(let code): return "Server error (HTTP \(code))."
         case .network(let msg):    return "Network error: \(msg)"
@@ -132,6 +133,27 @@ final class SynapseAPI: Sendable {
     /// Production base URL. Overrideable in init for tests / previews.
     nonisolated static let productionBaseURL: URL = URL(string: "https://synapse.schaefer.zone")
         ?? URL(fileURLWithPath: "/")
+
+    /// Maximum size of a single file attachment, in bytes.
+    ///
+    /// This is the **single source of truth** for the per-file upload
+    /// limit. It is referenced by:
+    ///   - `SynapseAPIError.fileTooLarge.errorDescription` (server 413)
+    ///   - `ChatViewModel.sendFiles` (client-side pre-validation)
+    ///   - `README.md` / `CHANGELOG.md` (documentation)
+    ///
+    /// Value verified against the production backend's own documentation
+    /// (`GET /help` → "POST /chat/upload (JWT) - Upload file attachment
+    /// (multipart, 10MB max per file)"). Do NOT change this constant
+    /// without confirming the backend limit has changed.
+    nonisolated static let maxAttachmentBytes: Int = 10 * 1024 * 1024
+
+    /// Human-readable form of `maxAttachmentBytes` for error messages
+    /// and UI strings. Kept in sync via a computed property so the two
+    /// can never drift.
+    nonisolated static var maxAttachmentMB: Int {
+        maxAttachmentBytes / (1024 * 1024)
+    }
 
     /// All stored properties are `nonisolated let` — required so that
     /// the `nonisolated` methods below can access them without an

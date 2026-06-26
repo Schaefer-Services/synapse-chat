@@ -123,6 +123,22 @@ final class ChatViewModel: ObservableObject {
     /// Sends a message with file attachments. Each URL is loaded into
     /// Data and forwarded to `SynapseAPI.sendMessageWithFiles` as a
     /// (data, filename, mimeType) tuple.
+    ///
+    /// **Pre-upload validation (Bug A.3):** Before reading any file into
+    /// memory, each URL's on-disk size is checked via `URLResourceValues
+    /// .fileSize` — a metadata read that does NOT load the file contents.
+    /// Files larger than `SynapseAPI.maxAttachmentBytes` are rejected
+    /// with a clear local error, avoiding a wasted multi-megabyte upload
+    /// that the server would reject with HTTP 413 anyway.
+    ///
+    /// **Security-scoped access (Bug A.4):** URLs returned by
+    /// `fileImporter` are security-scoped when the file lives outside
+    /// the app's sandbox (iCloud Drive, Files app providers, third-party
+    /// document extensions). `Data(contentsOf:)` on such a URL fails
+    /// with a permission error unless `startAccessingSecurityScoped-
+    /// Resource()` is called first. Each read is wrapped in a
+    /// start/stop pair, with the stop in `defer` so the scope is
+    /// released even if the read throws.
     func sendFiles(_ text: String, _ files: [URL]) async {
         guard !files.isEmpty else {
             await sendMessage(text)
@@ -141,6 +157,35 @@ final class ChatViewModel: ObservableObject {
         // match SynapseAPI.sendMessageWithFiles' signature exactly.
         var payloads: [(data: Data, filename: String, mimeType: String)] = []
         for url in files {
+            // --- Bug A.3: client-side size pre-validation ---
+            // Read the file size from URL metadata (no file contents
+            // loaded into memory). This catches oversized files before
+            // we spend bandwidth and RAM on them.
+            let fileSize: Int
+            do {
+                let values = try url.resourceValues(forKeys: [.fileSizeKey])
+                fileSize = values.fileSize ?? 0
+            } catch {
+                self.error = "Could not read file \(url.lastPathComponent): \(error.localizedDescription)"
+                isSending = false
+                return
+            }
+            if fileSize > SynapseAPI.maxAttachmentBytes {
+                self.error = "File '\(url.lastPathComponent)' is too large (max \(SynapseAPI.maxAttachmentMB) MB)."
+                isSending = false
+                return
+            }
+
+            // --- Bug A.4: security-scoped resource access ---
+            // Acquire the security scope before reading, release it in
+            // a defer so it's always freed even on throw.
+            let didAcquireScope = url.startAccessingSecurityScopedResource()
+            defer {
+                if didAcquireScope {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+
             do {
                 let data = try Data(contentsOf: url)
                 let filename = url.lastPathComponent

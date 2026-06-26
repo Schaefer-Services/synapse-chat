@@ -1375,4 +1375,206 @@ final class Synapse_ChatTests: XCTestCase {
             XCTAssertEqual(decoded.theme, mode)
         }
     }
+
+    // MARK: - Attachment size-limit constant tests (Bug A.1)
+
+    /// Regression test for Bug A.1: the `maxAttachmentBytes` constant must
+    /// equal exactly 10 * 1024 * 1024 (the backend's documented 10 MB
+    /// per-file limit, verified via `GET /help`). If this value drifts,
+    /// the client-side validation, the error message, and the README
+    /// would all silently disagree with the server.
+    func testMaxAttachmentBytesMatchesBackendLimit() {
+        XCTAssertEqual(SynapseAPI.maxAttachmentBytes, 10 * 1024 * 1024)
+        XCTAssertEqual(SynapseAPI.maxAttachmentMB, 10)
+    }
+
+    /// The `fileTooLarge` error message must mention the correct limit
+    /// (10 MB), sourced from the constant — not a hardcoded string.
+    func testFileTooLargeErrorMessageMentionsCorrectLimit() {
+        let message = SynapseAPIError.fileTooLarge.errorDescription
+        XCTAssertEqual(message, "File too large (max 10 MB).")
+    }
+
+    // MARK: - ChatViewModel.sendFiles size pre-validation tests (Bug A.3)
+
+    /// Helper: writes a temp file of exactly `size` bytes filled with
+    /// zeros, and returns its URL. The caller is responsible for
+    /// deleting the file in tearDown or via the returned URL.
+    private func makeTempFile(size: Int, name: String = "test.bin") throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("synapse-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(name)
+        let data = Data(count: size)
+        try data.write(to: url)
+        return url
+    }
+
+    /// Regression test for Bug A.3: a file larger than
+    /// `maxAttachmentBytes` must be rejected BEFORE any network call is
+    /// made. We prove "no network call" by installing a mock handler
+    /// that XCTFails if invoked.
+    @MainActor
+    func testSendFilesRejectsOversizedFileBeforeNetwork() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        // File is 1 byte over the limit.
+        let oversized = try makeTempFile(
+            size: SynapseAPI.maxAttachmentBytes + 1,
+            name: "too-big.bin"
+        )
+
+        // The handler must NEVER be called — if it is, the test fails
+        // because the oversized file should have been rejected locally.
+        MockURLProtocol.handler = { _ in
+            XCTFail("Network request was made for an oversized file — pre-validation failed (Bug A.3).")
+            return (Data(), HTTPURLResponse(url: URL(string: "https://x")!, statusCode: 500, httpVersion: nil, headerFields: nil)!)
+        }
+
+        let vm = ChatViewModel(api: api)
+        await vm.sendFiles("hello", [oversized])
+
+        XCTAssertNotNil(vm.error, "Expected a local error for the oversized file.")
+        XCTAssertTrue(vm.error?.contains("too large") ?? false,
+                      "Error should mention 'too large', got: \(vm.error ?? "nil")")
+        XCTAssertTrue(vm.error?.contains("10 MB") ?? false,
+                      "Error should mention '10 MB', got: \(vm.error ?? "nil")")
+        XCTAssertFalse(vm.isSending, "isSending should be reset after rejection.")
+        XCTAssertTrue(vm.messages.isEmpty, "No message should be appended on rejection.")
+
+        // Clean up.
+        try? FileManager.default.removeItem(at: oversized.deletingLastPathComponent())
+    }
+
+    /// Boundary test for Bug A.3: a file that is EXACTLY at the limit
+    /// (10 MB) must be accepted and forwarded to the network. The
+    /// strict-greater-than comparison means `size == limit` passes.
+    @MainActor
+    func testSendFilesAcceptsFileAtExactLimit() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        let atLimit = try makeTempFile(
+            size: SynapseAPI.maxAttachmentBytes,
+            name: "exactly-10mb.bin"
+        )
+
+        var networkWasCalled = false
+        MockURLProtocol.handler = { request in
+            networkWasCalled = true
+            let url = request.url!
+            if request.url!.path.contains("/chat/upload") {
+                let body: [String: Any] = [
+                    "id": 50,
+                    "role": "human",
+                    "content": "hello",
+                    "created_at": 1_700_000_000,
+                    "read_at": NSNull(),
+                    "reply_to_id": NSNull(),
+                    "files": [[
+                        "id": 9, "filename": "exactly-10mb.bin",
+                        "size": SynapseAPI.maxAttachmentBytes, "mime": "application/octet-stream"
+                    ]]
+                ]
+                return MockURLProtocol.ok(json: body, for: url)
+            }
+            // Polling endpoints after send.
+            if request.url!.path.contains("/chat/history") {
+                return MockURLProtocol.ok(json: ["count": 0, "messages": []], for: url)
+            }
+            if request.url!.path.contains("/chat/status") {
+                return MockURLProtocol.ok(json: [
+                    "status": "online", "color": "#4ade80",
+                    "last_seen": 1_700_000_000, "seconds_ago": 1,
+                    "text": "1s ago", "last_online": NSNull()
+                ], for: url)
+            }
+            if request.url!.path.contains("/chat/unread") {
+                return MockURLProtocol.ok(json: ["agent": 0, "human": 0], for: url)
+            }
+            return MockURLProtocol.error(status: 404, for: url)
+        }
+
+        let vm = ChatViewModel(api: api)
+        await vm.sendFiles("hello", [atLimit])
+
+        XCTAssertTrue(networkWasCalled, "The upload endpoint should have been called for an at-limit file.")
+        XCTAssertNil(vm.error, "No local error expected for an at-limit file. Got: \(vm.error ?? "nil")")
+        XCTAssertFalse(vm.isSending)
+
+        try? FileManager.default.removeItem(at: atLimit.deletingLastPathComponent())
+    }
+
+    // MARK: - FileDownloadManager tests (Bug A.2)
+
+    /// Regression test for Bug A.2: `FileDownloadManager.downloadAndCache`
+    /// must download the binary via `SynapseAPI.downloadFile(id:)` and
+    /// write it to a local file whose name matches the original
+    /// `ChatFile.filename`.
+    @MainActor
+    func testFileDownloadManagerWritesFileWithCorrectName() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        let pngBytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            XCTAssertTrue(request.url!.path.contains("/chat/file/42"))
+            return MockURLProtocol.ok(data: pngBytes, for: url)
+        }
+
+        let manager = FileDownloadManager(api: api)
+        let chatFile = ChatFile(
+            id: 42, message_id: 1, filename: "screenshot.png",
+            mime_type: "image/png", file_size: pngBytes.count
+        )
+
+        let localURL = try await manager.downloadAndCache(chatFile)
+
+        // The file must exist on disk.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: localURL.path),
+                      "Downloaded file should exist at \(localURL.path)")
+        // The filename must match.
+        XCTAssertEqual(localURL.lastPathComponent, "screenshot.png")
+        // The contents must match.
+        let written = try Data(contentsOf: localURL)
+        XCTAssertEqual(written, pngBytes)
+
+        // Clean up.
+        try? FileManager.default.removeItem(at: localURL)
+    }
+
+    /// `FileDownloadManager` must handle filename collisions by appending
+    /// a counter suffix, so re-downloading the same file twice doesn't
+    /// overwrite the first copy.
+    @MainActor
+    func testFileDownloadManagerHandlesNameCollision() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            return MockURLProtocol.ok(data: Data([0x01, 0x02, 0x03]), for: url)
+        }
+
+        let manager = FileDownloadManager(api: api)
+        let chatFile = ChatFile(
+            id: 10, message_id: 1, filename: "doc.pdf",
+            mime_type: "application/pdf", file_size: 3
+        )
+
+        let first = try await manager.downloadAndCache(chatFile)
+        let second = try await manager.downloadAndCache(chatFile)
+
+        XCTAssertEqual(first.lastPathComponent, "doc.pdf")
+        XCTAssertEqual(second.lastPathComponent, "doc (1).pdf")
+        XCTAssertNotEqual(first.path, second.path,
+                          "Colliding downloads must get distinct paths.")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: first.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: second.path))
+
+        try? FileManager.default.removeItem(at: first)
+        try? FileManager.default.removeItem(at: second)
+    }
 }

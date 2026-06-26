@@ -10,6 +10,94 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 ## [Unreleased]
 
 ### Fixed
+- **File-attachment size limit corrected from "25 MB" to "10 MB" in all
+  documentation.** The README and the 1.0.0 CHANGELOG entry both claimed
+  "File attachments up to 25 MB per file", but the production backend
+  (`GET /help`) documents the actual limit as **10 MB per file**
+  (`POST /chat/upload (JWT) - Upload file attachment (multipart, 10MB max
+  per file)`). The iOS code was already correct
+  (`SynapseAPIError.fileTooLarge` → "max 10 MB"), so only the docs were
+  wrong. A user who read the README and tried to upload a 20 MB file would
+  have been surprised by a "File too large" error. Introduced a single
+  source of truth: `SynapseAPI.maxAttachmentBytes` (10 * 1024 * 1024),
+  referenced by the error message, the client-side pre-validation, and the
+  README. (Zyklus A — Onboarding docs audit, Bug A.1)
+- **`ChatView.openFile` is no longer a no-op stub.** Previously, tapping a
+  file attachment in a message bubble called `openFile`, which only
+  `print()`-ed in DEBUG and did nothing in release builds — the "view
+  received attachment" step of the onboarding journey was completely
+  broken. The UI showed an "arrow.up.right.square" affordance suggesting
+  the file opens, but nothing happened. Now `openFile` downloads the
+  binary via `SynapseAPI.downloadFile(id:)`, writes it to a temporary
+  file in the caches directory (preserving the original filename and
+  extension), and presents a QuickLook preview (iOS) or opens the file
+  with the default system application (macOS). A loading indicator and
+  error alert are shown during/after the download. (Zyklus A — Onboarding
+  broken flow, Bug A.2)
+- **Client-side file-size pre-validation before upload.** `ChatViewModel
+  .sendFiles` previously read the entire file into memory via
+  `Data(contentsOf:)` with no size check, then uploaded it, and only
+  learned about the 10 MB limit when the server returned HTTP 413. On a
+  500 MB video this would (a) spike memory, (b) risk a crash on older
+  devices, (c) waste bandwidth, and (d) give poor feedback after a long
+  wait. Now each file's size is checked via `URLResourceValues.fileSize`
+  (a metadata read that does NOT load the file into memory) before any
+  `Data(contentsOf:)` call. Oversized files are rejected with a clear
+  localised error: "File '<name>' is too large (max 10 MB)." The limit
+  is sourced from `SynapseAPI.maxAttachmentBytes` so it can never drift
+  from the error message again. (Zyklus A — Onboarding UX, Bug A.3)
+- **Security-scoped resource access for `fileImporter` selections.**
+  `Data(contentsOf: url)` fails with "The file couldn't be opened because
+  you don't have permission to view it." for files picked from iCloud
+  Drive, the Files app, or third-party document providers, because
+  `fileImporter` returns security-scoped URLs. The previous code never
+  called `url.startAccessingSecurityScopedResource()`, so selecting a
+  file from iCloud Drive silently failed at upload time. Now
+  `ChatViewModel.sendFiles` wraps every file read in a
+  `startAccessingSecurityScopedResource()` / `stopAccessingSecurity-
+  ScopedResource()` pair, guaranteeing access is acquired before reading
+  and released immediately after. The scope is released even if the read
+  throws (via `defer`). (Zyklus A — Onboarding broken flow, Bug A.4)
+
+### Added
+- **`SynapseAPI.maxAttachmentBytes` constant** — single source of truth
+  for the per-file attachment size limit (10 MB). Referenced by the
+  `fileTooLarge` error message, the client-side pre-validation in
+  `ChatViewModel.sendFiles`, and the README. Eliminates the class of bug
+  where the documented limit, the error message, and the validation
+  logic can drift apart. (Zyklus A)
+- **`FilePreviewView`** — a SwiftUI representable wrapping
+  `QLPreviewController` (iOS) for in-app file preview of downloaded
+  attachments. On macOS, `NSWorkspace.shared.open(url)` is used instead.
+  Surfaced from `ChatView.openFile` after a successful download. (Zyklus A)
+- **`FileDownloadManager`** — a small `@MainActor` helper that downloads
+  a `ChatFile` via `SynapseAPI.downloadFile(id:)`, writes it to
+  `cachesDirectory/synapse-attachments/<filename>`, and returns the local
+  URL. Handles filename-collision by appending a counter suffix. Used by
+  `ChatView.openFile` so the download logic is testable in isolation.
+  (Zyklus A)
+
+### Added (Tests)
+- `testSendFilesRejectsOversizedFileBeforeNetwork` — verifies that a
+  file larger than `SynapseAPI.maxAttachmentBytes` is rejected with a
+  local error BEFORE any network call is made (Bug A.3 regression cover).
+- `testSendFilesAcceptsFileAtExactLimit` — verifies a file exactly at the
+  10 MB boundary is accepted (boundary condition for Bug A.3).
+- `testMaxAttachmentBytesMatchesBackendLimit` — verifies the constant
+  equals 10 * 1024 * 1024 (guards against accidental drift from the
+  backend's documented 10 MB limit, Bug A.1 regression cover).
+- `testFileDownloadManagerWritesFileWithCorrectName` — verifies the
+  download helper writes the binary data to a caches-subdirectory file
+  with the original filename (Bug A.2 regression cover).
+
+### Documentation
+- **README "25 MB" → "10 MB".** Corrected the file-attachment limit in
+  the feature list to match the actual backend limit (10 MB per file).
+  (Zyklus A — Bug A.1)
+- **README mentions QuickLook file preview.** Added a note that received
+  file attachments can be previewed in-app via QuickLook (iOS) / the
+  default system viewer (macOS). (Zyklus A — Bug A.2)
+
 - **German localization: `reply.you` and `reply.ai` use „von" (from) instead
   of „an" (to).** The labels appear under each message as sender labels
   (e.g. „Antwort von KI" under the AI's response). The previous „Antwort an

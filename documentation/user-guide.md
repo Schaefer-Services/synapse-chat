@@ -125,7 +125,7 @@ clipboard.
 ## 4. Sending files
 
 You can attach a file to any message — PDFs, images, plain text, and common
-document formats up to 25 MB each.
+document formats up to 10 MB each.
 
 1. Open a chat.
 2. Tap the **paperclip icon** to the left of the input field.
@@ -138,8 +138,9 @@ The AI will read the file and respond in context. For PDFs and documents,
 the server extracts text automatically; for images, it passes them through
 vision-capable models.
 
-> ⚠️ Files larger than 25 MB are rejected by the server. Split them or
-> compress before sending.
+> ⚠️ Files larger than 10 MB are rejected by the server. Split them or
+> compress before sending. The app checks the size locally before uploading,
+> so you get an instant error without wasting data.
 
 ---
 
@@ -333,7 +334,7 @@ removes all your data from the server. The iOS app cannot initiate this.
 
 ### File upload fails
 
-- File must be under 25 MB.
+- File must be under 10 MB.
 - Supported types: PDF, PNG, JPG, GIF, TXT, MD, DOCX, XLSX, PPTX, CSV.
 - Check your connection — uploads don't resume automatically.
 - Try a different file to rule out a corrupt source.

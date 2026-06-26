@@ -54,11 +54,12 @@ Key properties:
 
 ### Chat
 - 💬 Real-time streaming responses (token-by-token)
-- 📎 File attachments (PDF, images, text, common documents up to 25 MB)
+- 📎 File attachments (PDF, images, text, common documents up to 10 MB per file)
 - ↩️ Reply / quote to specific messages
 - 🔔 Push notifications via APNs
 - 🟢 Online presence and "last seen" timestamps
 - 📜 Infinite scroll message history
+- 👁️ In-app file preview (QuickLook on iOS, default viewer on macOS)
 
 ### Account & Settings
 - 🔐 Secure login with bcrypt-hashed passwords
