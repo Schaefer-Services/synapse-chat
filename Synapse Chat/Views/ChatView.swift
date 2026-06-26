@@ -163,9 +163,11 @@ struct ChatView: View {
             // keyboard accessory). `.interactively` lets the user drag
             // the keyboard down with the scroll gesture; `.immediately`
             // would be the simpler alternative but feels less polished.
-            #if os(iOS)
-            .scrollDismissesKeyboard(.interactively)
-            #endif
+            //
+            // `.scrollDismissesKeyboard` is iOS 16+ only, so we use the
+            // `compatibleScrollDismissesKeyboard` shim below — on iOS 15
+            // only the `.onTapGesture` fallback fires.
+            .compatibleScrollDismissesKeyboard()
             .onTapGesture {
                 // Also dismiss when the user taps a non-interactive area
                 // (e.g. empty space between messages) — scrollDismissesKeyboard
@@ -466,5 +468,32 @@ private extension View {
         } else {
             self.onChange(of: value, perform: { _ in action() })
         }
+    }
+}
+
+// MARK: - scrollDismissesKeyboard compatibility shim
+
+/// `ScrollView.scrollDismissesKeyboard(_:)` is iOS 16.0+ / macOS 13.0+
+/// only. The project targets iOS 15.0+, so we need a runtime guard.
+///
+/// On iOS 16+ this applies `.scrollDismissesKeyboard(.interactively)`
+/// which lets the user drag the keyboard down with the scroll gesture.
+/// On iOS 15 it is a no-op — the `.onTapGesture { inputIsFocused = false }`
+/// fallback elsewhere on the scroll view handles tap-to-dismiss.
+///
+/// The macOS branch is a no-op because macOS doesn't have a software
+/// keyboard to dismiss.
+private extension View {
+    @ViewBuilder
+    func compatibleScrollDismissesKeyboard() -> some View {
+        #if os(iOS)
+        if #available(iOS 16.0, *) {
+            self.scrollDismissesKeyboard(.interactively)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }

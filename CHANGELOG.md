@@ -10,6 +10,14 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 ## [Unreleased]
 
 ### Fixed
+- **Build regression: `.scrollDismissesKeyboard` was iOS 16+ but the project
+  targets iOS 15.0+.** Commit `c5ce99f` introduced the modifier without a
+  runtime guard, breaking the iOS 15 build and failing two CI pipelines
+  (2630563983, 2630566969) with `'scrollDismissesKeyboard' is only
+  available in iOS 16.0 or newer`. Added a `compatibleScrollDismissesKeyboard`
+  View-extension shim that applies `.scrollDismissesKeyboard(.interactively)`
+  on iOS 16+ and is a no-op on iOS 15 (the existing `.onTapGesture`
+  fallback handles tap-to-dismiss there). macOS branch is also a no-op.
 - **`SettingsViewModel.pushEnabled` default now matches `AppSettings.default.pushEnabled`.**
   Previously the ViewModel defaulted `pushEnabled` to `false` when no
   stored value existed, while `AppSettings.default.pushEnabled` was `true`.
