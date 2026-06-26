@@ -364,7 +364,7 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertTrue(message.isHuman)
         XCTAssertFalse(message.isAgent)
         XCTAssertEqual(message.date, Date(timeIntervalSince1970: 1_700_000_000))
-        XCTAssertFalse(message.hasQuote)
+        XCTAssertFalse(message.hasQuotedContent)
     }
 
     func testChatMessageDecodingWithReply() throws {
@@ -385,7 +385,7 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertEqual(message.reply_to_id, 42)
         XCTAssertEqual(message.quoted_content, "Hello world")
         XCTAssertEqual(message.quoted_role, "human")
-        XCTAssertTrue(message.hasQuote)
+        XCTAssertTrue(message.hasQuotedContent)
         XCTAssertTrue(message.isAgent)
     }
 

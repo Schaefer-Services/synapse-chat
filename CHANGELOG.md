@@ -1,0 +1,84 @@
+# Changelog
+
+All notable changes to **Synapse Chat** (iOS / macOS app) are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performance`, `Documentation`.
+
+## [Unreleased]
+
+### Changed
+- `ChatMessage.hasQuote` renamed to `ChatMessage.hasQuotedContent` to make the
+  semantics explicit: the property is `true` only when both `reply_to_id` is
+  set AND `quoted_content` is non-empty. A reply whose parent was deleted
+  (still has `reply_to_id` but empty `quoted_content`) is intentionally NOT
+  treated as a quoted message — the UI renders no empty banner in that case.
+  All call sites (production + tests) updated.
+
+## [1.0.0] — 2026-06-25
+
+### Added
+- Native SwiftUI client for the Synapse AI server, targeting iOS 15.0+,
+  macOS 15.0+, tvOS 17.0+.
+- Real-time AI chat with token-by-token streaming response display.
+- Markdown rendering for messages including code blocks with syntax
+  highlighting, tables, lists, and inline images.
+- Push notifications via APNS, masqueraded as a Web Push subscription
+  (`apns://<hex-token>` endpoint, empty p256dh/auth keys) so the existing
+  Synapse push gateway routes them correctly.
+- Multi-device sync via WebSocket, including read receipts so notifications
+  only fire on devices that haven't yet seen the reply.
+- File attachments up to 25 MB per file (PDF, images, Office documents,
+  plain text). Multipart/form-data upload via `POST /chat/upload`.
+- Reply / quote threading: swipe-right or long-press a message to set it
+  as the reply target; the original message is shown as a quote banner.
+- Online status LED (green / yellow / red) with last-seen timestamp,
+  polled every 3 seconds from `GET /chat/status`.
+- Unread-agent-message badge, polled from `GET /chat/unread`.
+- 20-language localization: English, German, Chinese (Simplified), Hindi,
+  Spanish, French, Arabic, Portuguese, Russian, Japanese, Italian, Korean,
+  Dutch, Polish, Turkish, Swedish, Vietnamese, Thai, Indonesian, Ukrainian.
+- Per-app language override in Settings (independent of system language).
+- Theme picker: System / Light / Dark appearance.
+- App Store Connect export-compliance declaration
+  (`ITSAppUsesNonExemptEncryption = false`) so TestFlight builds
+  auto-release without the annual encryption-questionnaire prompt.
+- Complete AppIcon set (16×16 through 512×512 @2x + iOS universal
+  1024×1024) generated deterministically from the upstream Synapse logo
+  SVG. PNGs flattened to RGB (no alpha channel) to satisfy the App Store
+  icon validator.
+- XCTest unit-test suite (30 tests): API, model decoding, AuthManager,
+  ChatViewModel, SettingsViewModel, AppSettings.
+- XCUITest UI-test suite (7 flows): login, send message, navigate to
+  settings, change theme, logout, status LED visibility, message
+  rendering. UI tests run fully offline via `UITestMockURLProtocol`
+  injected into the app process at launch.
+
+### Security
+- JWT auth token persisted in the iOS/macOS Keychain via `KeychainHelper`
+  with `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` accessibility
+  (device-local, not synced to iCloud Keychain).
+- All transport over HTTPS (TLS 1.2+ enforced by App Transport Security).
+- No analytics, no advertising SDK, no third-party trackers.
+- App only requests the permissions it actually needs: email + password
+  for sign-in, push token for notifications (optional, revocable). Does
+  NOT request location, contacts, photos, camera, microphone, or health.
+
+### Documentation
+- `documentation/aso/description.html`: structured App Store Connect
+  metadata with live character counts for Subtitle / Promotional Text /
+  Description / Keywords / Copyright.
+- `documentation/aso/metadata.txt`: full ASC metadata record
+  (app name, subtitle, promo, description, keywords, what's new,
+  copyright, support/marketing/privacy URLs, categories, age rating).
+- `documentation/user-guide.md`: end-user guide covering installation,
+  login, chat, files, replies, settings, push, multi-device, languages,
+  dark mode, FAQ, troubleshooting.
+- `documentation/aso/review-guidelines-checklist.md`,
+  `documentation/aso/xcode-settings-checklist.md`,
+  `documentation/aso/screenshot-concept.md`,
+  `documentation/aso/screenshot-automation.sh`,
+  `documentation/aso/troubleshooting-guide.md`,
+  `documentation/aso/app-store-connect-setup.md`.

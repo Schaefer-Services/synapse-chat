@@ -38,8 +38,15 @@ nonisolated struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
         Date(timeIntervalSince1970: TimeInterval(created_at))
     }
 
-    /// True when this message quotes another message.
-    var hasQuote: Bool {
+    /// True when this message carries a quoted block from another message.
+    ///
+    /// Semantics: a "quote" is the visual reply banner. We require both
+    /// `reply_to_id` (the structural link to the parent message) AND
+    /// non-empty `quoted_content` (the snapshot of the parent's text that
+    /// the backend pre-fills via JOIN). A reply whose parent was deleted
+    /// will have `reply_to_id` set but `quoted_content` empty — we
+    /// intentionally do NOT render an empty banner for that case.
+    var hasQuotedContent: Bool {
         guard let q = quoted_content, !q.isEmpty else { return false }
         return reply_to_id != nil
     }
