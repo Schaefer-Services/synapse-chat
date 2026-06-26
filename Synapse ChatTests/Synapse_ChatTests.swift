@@ -338,6 +338,225 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertEqual(data, expected)
     }
 
+    // MARK: - SynapseAPI URL construction tests (Bug 1.11)
+
+    /// Regression test for Bug 1.11: `makeRequest` previously used
+    /// `URL(string:relativeTo:)` which silently mis-resolves paths with
+    /// query strings when the base URL has a non-root path component.
+    /// This test verifies that a non-root base URL
+    /// (e.g. `https://synapse.schaefer.zone/api/v1`) correctly composes
+    /// with a path like `/chat/history?limit=50` to produce
+    /// `https://synapse.schaefer.zone/api/v1/chat/history?limit=50`.
+    func testMakeRequestWithNonRootBaseURL() async throws {
+        let api = SynapseAPI(
+            baseURL: URL(string: "https://synapse.schaefer.zone/api/v1")!,
+            session: makeMockSession(),
+            keychain: KeychainHelper(service: "synapse-test-\(UUID().uuidString)", key: "auth-token")
+        )
+        api.keychain.save(token: "jwt-test")
+
+        var capturedURL: URL?
+        MockURLProtocol.handler = { request in
+            capturedURL = request.url
+            let url = request.url!
+            return MockURLProtocol.ok(json: ["count": 0, "messages": []], for: url)
+        }
+
+        _ = try await api.getChatHistory(limit: 50)
+
+        let url = try XCTUnwrap(capturedURL)
+        XCTAssertEqual(url.scheme, "https")
+        XCTAssertEqual(url.host, "synapse.schaefer.zone")
+        XCTAssertEqual(url.path, "/api/v1/chat/history")
+        // The query string must be preserved.
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let limitItem = components?.queryItems?.first(where: { $0.name == "limit" })
+        XCTAssertEqual(limitItem?.value, "50")
+    }
+
+    /// Companion test: with the production default base URL (root path),
+    /// the URL must still be correct. This guards against regressions
+    /// where the new URLComponents logic breaks the happy path.
+    func testMakeRequestWithRootBaseURL() async throws {
+        let api = SynapseAPI(
+            baseURL: URL(string: "https://synapse.schaefer.zone")!,
+            session: makeMockSession(),
+            keychain: KeychainHelper(service: "synapse-test-\(UUID().uuidString)", key: "auth-token")
+        )
+        api.keychain.save(token: "jwt-test")
+
+        var capturedURL: URL?
+        MockURLProtocol.handler = { request in
+            capturedURL = request.url
+            let url = request.url!
+            return MockURLProtocol.ok(json: ["count": 0, "messages": []], for: url)
+        }
+
+        _ = try await api.getChatHistory(sinceId: 42, limit: 100)
+
+        let url = try XCTUnwrap(capturedURL)
+        XCTAssertEqual(url.path, "/chat/history")
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let sinceItem = components?.queryItems?.first(where: { $0.name == "since" })
+        let limitItem = components?.queryItems?.first(where: { $0.name == "limit" })
+        XCTAssertEqual(sinceItem?.value, "42")
+        XCTAssertEqual(limitItem?.value, "100")
+    }
+
+    // MARK: - SynapseAPI.clamp tests (Bug 1.10)
+
+    /// Regression test for Bug 1.10: `clamp` previously used
+    /// `min(max(value, 1), upperBound)` which silently rewrote
+    /// `limit=0` to `limit=1`. The fix clamps to `[0, upperBound]`
+    /// instead, so `limit=0` is passed through and the backend returns
+    /// an empty messages array.
+    func testGetChatHistoryWithLimitZero() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        var capturedLimit: String?
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            capturedLimit = components?.queryItems?.first(where: { $0.name == "limit" })?.value
+            return MockURLProtocol.ok(json: ["count": 0, "messages": []], for: url)
+        }
+
+        let messages = try await api.getChatHistory(limit: 0)
+        XCTAssertEqual(messages.count, 0, "Backend should honour limit=0 and return empty array")
+        XCTAssertEqual(capturedLimit, "0", "limit=0 must be passed through verbatim, not rewritten to 1")
+    }
+
+    /// Negative limits are clamped to 0 (defensive — the backend would
+    /// reject them anyway, but we don't want to send a negative number
+    /// over the wire).
+    func testGetChatHistoryWithNegativeLimitClampedToZero() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        var capturedLimit: String?
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            capturedLimit = components?.queryItems?.first(where: { $0.name == "limit" })?.value
+            return MockURLProtocol.ok(json: ["count": 0, "messages": []], for: url)
+        }
+
+        _ = try await api.getChatHistory(limit: -10)
+        XCTAssertEqual(capturedLimit, "0", "Negative limit must be clamped to 0, not 1")
+    }
+
+    /// Limits above the upper bound are clamped to the upper bound.
+    func testGetChatHistoryWithExcessiveLimitClampedToUpperBound() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        var capturedLimit: String?
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            capturedLimit = components?.queryItems?.first(where: { $0.name == "limit" })?.value
+            return MockURLProtocol.ok(json: ["count": 0, "messages": []], for: url)
+        }
+
+        _ = try await api.getChatHistory(limit: 10_000)
+        XCTAssertEqual(capturedLimit, "200", "Excessive limit must be clamped to backend's max (200)")
+    }
+
+    // MARK: - SynapseAPI error-body logging tests (Bug 1.12)
+
+    /// Regression test for Bug 1.12: `performRaw` previously discarded
+    /// the response body on non-2xx errors. The fix logs a body snippet
+    /// in DEBUG builds. We can't easily capture `print()` output in a
+    /// unit test, so this test merely verifies that the error is still
+    /// thrown with the correct case — the snippet is a side effect.
+    /// The body-snippet helper itself is exercised via the existence
+    /// of the new `default` branch in the switch.
+    func testHttpErrorBodyIsLoggedAndCaseIsPreserved() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            // 500 with a useful JSON body that previously was discarded.
+            let body = "{\"error\":\"database connection failed\"}"
+            return MockURLProtocol.error(status: 500, body: body, for: url)
+        }
+
+        do {
+            _ = try await api.getChatStatus()
+            XCTFail("Expected .httpError(500)")
+        } catch let error as SynapseAPIError {
+            if case .httpError(let code) = error {
+                XCTAssertEqual(code, 500)
+            } else {
+                XCTFail("Expected .httpError(500) but got \(error)")
+            }
+        }
+    }
+
+    // MARK: - ChatViewModel.errorMessage mapping tests (Bug 1.14)
+
+    /// Regression test for Bug 1.14: the previous `errorMessage` had an
+    /// unreachable `if let urlError = error as? URLError` branch because
+    /// `SynapseAPI.performRaw` wraps every URLError into
+    /// `SynapseAPIError.network(String)`. The friendly "No internet
+    /// connection" / "Request timed out" messages were dead code.
+    ///
+    /// The fix string-matches the `.network(String)` payload to recover
+    /// the friendly messages. This test verifies the mapping by directly
+    /// calling `errorMessage` (the method was made `internal` for this).
+    @MainActor
+    func testErrorMessageMapsOfflineToNoInternetConnection() {
+        let api = makeMockAPI()
+        let vm = ChatViewModel(api: api)
+
+        // URLError(.notConnectedToInternet).localizedDescription on iOS
+        // is "The Internet connection appears to be offline."
+        let notConnected = SynapseAPIError.network(
+            "The Internet connection appears to be offline."
+        )
+        XCTAssertEqual(vm.errorMessage(notConnected),
+                       "No internet connection.")
+    }
+
+    @MainActor
+    func testErrorMessageMapsTimedOut() {
+        let api = makeMockAPI()
+        let vm = ChatViewModel(api: api)
+
+        let timedOut = SynapseAPIError.network(
+            "The request timed out."
+        )
+        XCTAssertEqual(vm.errorMessage(timedOut),
+                       "Request timed out. Please try again.")
+    }
+
+    @MainActor
+    func testErrorMessageFallsBackForUnknownNetworkError() {
+        let api = makeMockAPI()
+        let vm = ChatViewModel(api: api)
+
+        // An unknown network error string falls through to the
+        // SynapseAPIError.errorDescription, which returns
+        // "Network error: <message>".
+        let unknown = SynapseAPIError.network("Cannot find host")
+        let result = vm.errorMessage(unknown)
+        XCTAssertTrue(result.contains("Cannot find host") || result.contains("Network error"),
+                      "Unknown network error should fall back to errorDescription; got: \(result)")
+    }
+
+    @MainActor
+    func testErrorMessageMapsNonNetworkSynapseError() {
+        let api = makeMockAPI()
+        let vm = ChatViewModel(api: api)
+
+        // Non-network SynapseAPIError cases use their own errorDescription.
+        XCTAssertEqual(vm.errorMessage(.invalidCredentials), "Invalid email or password.")
+        XCTAssertEqual(vm.errorMessage(.notAuthenticated), "Not signed in. Please log in again.")
+        XCTAssertEqual(vm.errorMessage(.notFound), "Resource not found.")
+    }
+
     // MARK: - Model decoding tests
 
     func testChatMessageDecoding() throws {

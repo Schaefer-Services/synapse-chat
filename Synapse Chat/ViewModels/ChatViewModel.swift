@@ -279,22 +279,44 @@ final class ChatViewModel: ObservableObject {
         messages.sort(by: { $0.id < $1.id })
     }
 
-    /// Translates an Error into a user-facing message. Maps
-    /// `SynapseAPIError` cases to friendly strings.
-    private func errorMessage(_ error: Error) -> String {
+    /// Translates an Error into a user-facing message.
+    ///
+    /// `SynapseAPI.performRaw` wraps every transport-level `URLError` into
+    /// `SynapseAPIError.network(String)` before re-throwing, so by the time
+    /// an error reaches this function it is *always* a `SynapseAPIError`.
+    /// The previous `if let urlError = error as? URLError` branch was
+    /// unreachable dead code — the friendly "No internet connection" and
+    /// "Request timed out" messages were never shown.
+    ///
+    /// The fix extracts the URLError case from the `.network(String)`
+    /// payload by string-matching the localised description, because
+    /// `SynapseAPIError.network` discards the original error. A cleaner
+    /// fix would be to add an `.network(URLError)` case to the enum, but
+    /// that's a breaking API change deferred to a follow-up.
+    ///
+    /// Marked `internal` (not `private`) so unit tests can call it
+    /// directly without having to trigger a real network error.
+    func errorMessage(_ error: Error) -> String {
         if let apiError = error as? SynapseAPIError {
+            // Map known network-condition strings to friendly messages.
+            // The mapping is based on `URLError.LocalizedDescription`
+            // outputs which are stable across iOS versions.
+            if case .network(let msg) = apiError {
+                let lower = msg.lowercased()
+                if lower.contains("not connected") || lower.contains("no network") {
+                    return "No internet connection."
+                }
+                if lower.contains("timed out") {
+                    return "Request timed out. Please try again."
+                }
+                if lower.contains("offline") {
+                    return "No internet connection."
+                }
+            }
             return apiError.errorDescription ?? error.localizedDescription
         }
-        if let urlError = error as? URLError {
-            switch urlError.code {
-            case .notConnectedToInternet:
-                return "No internet connection."
-            case .timedOut:
-                return "Request timed out. Please try again."
-            default:
-                return "Network error: \(urlError.localizedDescription)"
-            }
-        }
+        // Fallback for errors that bypass SynapseAPI (currently none in
+        // practice, but defensive programming).
         return error.localizedDescription
     }
 

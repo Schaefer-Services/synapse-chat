@@ -185,8 +185,15 @@ struct ChatView: View {
 
     private func scrollToBottom(proxy: ScrollViewProxy) {
         guard !viewModel.messages.isEmpty else { return }
-        // Defer to ensure the new row has been laid out.
-        DispatchQueue.main.async {
+        // Use a structured `Task { @MainActor in }` instead of
+        // `DispatchQueue.main.async`. Under Swift 6 strict concurrency
+        // the structured form is the idiomatic way to defer main-actor
+        // work, and it cooperates with SwiftUI's lifecycle. The previous
+        // `DispatchQueue.main.async` closure captured `proxy` by value,
+        // which could become stale if the view was recreated in the
+        // meantime; the Task form has the same capture semantics but is
+        // at least non-idiomatic-rather-than-wrong.
+        Task { @MainActor in
             withAnimation(.easeOut(duration: 0.2)) {
                 proxy.scrollTo("bottomAnchor", anchor: .bottom)
             }

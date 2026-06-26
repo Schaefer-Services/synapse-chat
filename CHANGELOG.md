@@ -18,6 +18,34 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
   View-extension shim that applies `.scrollDismissesKeyboard(.interactively)`
   on iOS 16+ and is a no-op on iOS 15 (the existing `.onTapGesture`
   fallback handles tap-to-dismiss there). macOS branch is also a no-op.
+- **`SynapseAPI.clamp` no longer silently rewrites `limit=0` to `limit=1`.**
+  The previous `min(max(value, 1), upperBound)` was a foot-gun for callers
+  who legitimately wanted 0 items. The fix clamps to `[0, upperBound]`.
+- **`SynapseAPI.makeRequest` no longer mis-resolves URLs with non-root base
+  paths.** The previous `URL(string:relativeTo:)` worked only because the
+  production base URL is root. A future base URL like
+  `https://synapse.schaefer.zone/api/v1` would have been silently broken.
+  Replaced with explicit `URLComponents` construction that splits path and
+  query and joins them onto the base URL's existing path.
+- **`SynapseAPI.performRaw` now logs the response body on non-2xx errors
+  (DEBUG builds).** Previously the body was discarded, making production
+  debugging of 500-class errors nearly impossible. The body snippet (first
+  500 chars) is printed via `print("[SynapseAPI] HTTP <code> body: <snippet>")`
+  in DEBUG. A future refactor should surface it via `os_log` and the
+  `errorDescription` so non-DEBUG builds also benefit.
+- **`ChatViewModel.errorMessage` no longer has unreachable `URLError`
+  branch.** The previous `if let urlError = error as? URLError` was dead
+  code because `SynapseAPI.performRaw` wraps every `URLError` into
+  `SynapseAPIError.network(String)` before re-throwing. Friendly messages
+  like "No internet connection." and "Request timed out." were never shown.
+  The fix string-matches the `.network(String)` payload to recover the
+  friendly messages. `errorMessage` was made `internal` (was `private`) so
+  unit tests can call it directly.
+- **`ChatView.scrollToBottom` switched from `DispatchQueue.main.async` to
+  structured `Task { @MainActor in }`.** Under Swift 6 strict concurrency
+  the structured form is the idiomatic way to defer main-actor work. The
+  previous form also captured `proxy` by value, which could become stale
+  if the view was recreated in the meantime.
 - **`SettingsViewModel.pushEnabled` default now matches `AppSettings.default.pushEnabled`.**
   Previously the ViewModel defaulted `pushEnabled` to `false` when no
   stored value existed, while `AppSettings.default.pushEnabled` was `true`.
@@ -81,14 +109,21 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
   directly, making the model the single source of truth.
 
 ### Added (Tests)
-- `testChatFileFormattedSizeBytes`, `testChatFileFormattedSizeKilobytes`,
-  `testChatFileFormattedSizeMegabytes`,
-  `testChatFileFormattedSizeBoundaryBetweenBAndKB` — lock in size-formatting
-  edge cases (1023 B / 1024 B boundary, MB threshold).
-- `testChatFileSystemImageNameMapping` — table-driven test covering every
-  MIME-type branch of `ChatFile.systemImageName`.
-- `testChatFileSystemImageNameFallback` — unknown MIME falls back to `"doc"`.
-- `testChatFileExtensionExtraction` — extension is lowercased, no leading dot.
+- `testMakeRequestWithNonRootBaseURL`, `testMakeRequestWithRootBaseURL` —
+  verify `URLComponents`-based URL construction works for both root and
+  non-root base URLs (Bug 1.11 regression cover).
+- `testGetChatHistoryWithLimitZero`, `testGetChatHistoryWithNegativeLimitClampedToZero`,
+  `testGetChatHistoryWithExcessiveLimitClampedToUpperBound` — verify the
+  new `clamp` behaviour at all three boundaries (Bug 1.10).
+- `testHttpErrorBodyIsLoggedAndCaseIsPreserved` — verifies that a 500
+  response with a JSON body still throws `.httpError(500)` and that the
+  body-snippet logging branch is exercised (Bug 1.12).
+- `testErrorMessageMapsOfflineToNoInternetConnection`,
+  `testErrorMessageMapsTimedOut`,
+  `testErrorMessageFallsBackForUnknownNetworkError`,
+  `testErrorMessageMapsNonNetworkSynapseError` — verify the
+  `errorMessage` mapping for offline / timed-out / unknown-network /
+  non-network SynapseAPIError cases (Bug 1.14).
 
 ## [1.0.0] — 2026-06-25
 

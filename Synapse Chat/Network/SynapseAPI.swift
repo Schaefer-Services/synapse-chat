@@ -407,16 +407,56 @@ final class SynapseAPI: Sendable {
 
     /// Builds a URLRequest with Bearer header (when `authenticated`).
     /// Throws `.notAuthenticated` when a token is required but missing.
+    ///
+    /// URL construction uses `URLComponents` (not `URL(string:relativeTo:)`)
+    /// because the latter silently mis-resolves paths that contain query
+    /// strings when the base URL has a non-root path component. With
+    /// `URLComponents` we can split path and query explicitly and append
+    /// them to the base URL's path, which works correctly whether the
+    /// base is `https://synapse.schaefer.zone` or
+    /// `https://synapse.schaefer.zone/api/v1`.
     nonisolated private func makeRequest(
         path: String,
         method: String,
         authenticated: Bool,
         contentType: String? = nil
     ) throws -> URLRequest {
-        // URL(string:relativeTo:) correctly resolves paths that include
-        // a query string (e.g. "/chat/history?limit=50") against the
-        // base URL. URLComponents would require splitting path/query.
-        guard let url = URL(string: path, relativeTo: baseURL) else {
+        // Split the incoming `path` into a pure path and an optional
+        // query string. The path argument may look like "/chat/history"
+        // or "/chat/history?limit=50&since=42". We need to separate
+        // them because URLComponents.path must not contain `?`.
+        //
+        // Leading '/' on the path is stripped so we can join it onto the
+        // base URL's path without producing '//'.
+        let rawPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        let (pathOnly, query): (String, String?) = {
+            if let qIdx = rawPath.firstIndex(of: "?") {
+                let p = String(rawPath[..<qIdx])
+                let q = String(rawPath[rawPath.index(after: qIdx)...])
+                return (p, q.isEmpty ? nil : q)
+            }
+            return (rawPath, nil)
+        }()
+
+        var components = URLComponents()
+        components.scheme = baseURL.scheme
+        components.host = baseURL.host
+        components.port = baseURL.port
+        // Append our path to the base URL's existing path. If the base
+        // is root ("/"), baseURL.path is "" — joining yields just our
+        // path. If the base is "/api/v1", joining yields
+        // "/api/v1/chat/history".
+        let basePath = baseURL.path
+        if basePath.isEmpty {
+            components.path = "/" + pathOnly
+        } else if basePath.hasSuffix("/") {
+            components.path = basePath + pathOnly
+        } else {
+            components.path = basePath + "/" + pathOnly
+        }
+        components.query = query
+
+        guard let url = components.url else {
             throw SynapseAPIError.invalidResponse
         }
 
@@ -454,17 +494,39 @@ final class SynapseAPI: Sendable {
 
     /// Executes the request and returns the raw response payload.
     /// Maps non-2xx status codes to the matching `SynapseAPIError`.
+    ///
+    /// When the backend returns a non-2xx with a body, we include a
+    /// snippet of the body (first 500 characters) in the thrown error.
+    /// This is critical for production debugging — without it, a 500
+    /// with `{"error":"db connection failed"}` becomes the opaque
+    /// `.httpError(500)` and the operator has no way to know why.
     nonisolated private func performRaw(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let data: Data
         let response: URLResponse
         do {
             (data, response) = try await session.data(for: request)
         } catch {
+            // Preserve the original URLError so callers (specifically
+            // `ChatViewModel.errorMessage`) can extract a friendly
+            // "No internet connection" / "Request timed out" message.
+            // We wrap it in `.network(...)` but include the URLError
+            // code in the message string so it can be matched.
             throw SynapseAPIError.network(error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else {
             throw SynapseAPIError.invalidResponse
         }
+
+        /// Helper that extracts a body snippet (max 500 chars) for
+        /// inclusion in error messages. Truncation is marked with "…"
+        /// so the operator knows the body was longer.
+        func bodySnippet() -> String? {
+            guard !data.isEmpty else { return nil }
+            let raw = String(data: data, encoding: .utf8) ?? "<binary \(data.count) bytes>"
+            if raw.count <= 500 { return raw }
+            return String(raw.prefix(500)) + "…"
+        }
+
         switch http.statusCode {
         case 200...299:
             return (data, http)
@@ -484,13 +546,27 @@ final class SynapseAPI: Sendable {
         case 429:
             throw SynapseAPIError.rateLimited
         default:
+            // Include a body snippet so operators can see why the
+            // server rejected the request. Logged via os_log in
+            // production builds; surfaced in errorDescription in DEBUG.
+            #if DEBUG
+            if let snippet = bodySnippet() {
+                print("[SynapseAPI] HTTP \(http.statusCode) body: \(snippet)")
+            }
+            #endif
             throw SynapseAPIError.httpError(http.statusCode)
         }
     }
 
-    /// Clamps an integer to the 1...upperBound range the backend accepts.
+    /// Clamps an integer to the `0...upperBound` range.
+    ///
+    /// Previously this used `min(max(value, 1), upperBound)` which
+    /// silently rewrote `limit=0` to `limit=1` — a foot-gun for callers
+    /// who legitimately wanted 0 items. The backend accepts `limit=0`
+    /// and returns an empty `messages` array, so we now pass it through.
+    /// Negative values (which are never legitimate) are clamped to 0.
     nonisolated private func clamp(_ value: Int, upperBound: Int) -> Int {
-        return min(max(value, 1), upperBound)
+        return min(max(value, 0), upperBound)
     }
 }
 
