@@ -10,6 +10,15 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 ## [Unreleased]
 
 ### Fixed
+- **Bumped `CURRENT_PROJECT_VERSION` from 1 to 4.** The previous CI upload
+  to TestFlight succeeded as build 3, but the project file still declared
+  `CURRENT_PROJECT_VERSION = 1`. App Store Connect rejects re-uploads of
+  the same build number with:
+  > "The bundle version must be higher than the previously uploaded version: '3'."
+  Bumped all 6 occurrences (Debug + Release × 3 targets) to 4 so the next
+  upload succeeds. A future improvement should auto-increment this via
+  `agvtool -new-version $CI_PIPELINE_ID` in the CI pre-script so manual
+  bumps aren't needed.
 - **`ChatFile.systemImageName` branch order fixed: `text/html` now returns
   `globe` (was `doc.text`).** The MIME type `text/html` contains both
   the substring `"text"` and `"html"`. The model checked `contains("text")`
