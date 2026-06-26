@@ -117,6 +117,14 @@ struct MessageBubbleView: View {
                 onReply(message)
             }
         }
+        // Bug C.6: Combine the bubble into a single accessibility element
+        // so VoiceOver users hear the full message in one swipe instead
+        // of navigating through reply-quote, content, files, and meta
+        // line separately. The reply button (if present) is excluded via
+        // `.contains` so it remains separately actionable.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(bubbleAccessibilityLabel)
+        .accessibilityHint(onReply != nil ? "Long press to reply to this message" : nil)
     }
 
     // MARK: - Bubble styling
@@ -136,6 +144,24 @@ struct MessageBubbleView: View {
         } else {
             return Color.primary
         }
+    }
+
+    // MARK: - Accessibility
+
+    /// Combined accessibility label for the entire message bubble.
+    /// Reads: "From <sender>, <content>, <timestamp>[, <N> attachments]".
+    private var bubbleAccessibilityLabel: String {
+        var parts: [String] = []
+        parts.append(isHuman ? "From you" : "From AI")
+        if !message.content.isEmpty {
+            parts.append(message.content)
+        }
+        parts.append(timestamp)
+        if let files = message.files, !files.isEmpty {
+            let noun = files.count == 1 ? "1 attachment" : "\(files.count) attachments"
+            parts.append(noun)
+        }
+        return parts.joined(separator: ", ")
     }
 
     // MARK: - Reply quote

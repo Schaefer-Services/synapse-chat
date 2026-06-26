@@ -31,6 +31,22 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
   full context without navigating individual sub-elements. The verify/
   unverify button has a dynamic label that reflects the current state.
   (Zyklus C — Accessibility, Bug C.4)
+- **Accessibility: Combined VoiceOver label for message bubbles.** Each
+  `MessageBubbleView` now exposes a single accessibility element that
+  combines sender, content, timestamp, and file info into one label.
+  Previously VoiceOver users had to swipe through 4–6 separate elements
+  per message (reply quote, content, file rows, meta line, reply button),
+  making conversation navigation extremely tedious. Now one swipe per
+  message reads: "From AI, Sure thing here's a recap, 2:30 PM, 1
+  attachment". The reply button remains a separate actionable element.
+  (Zyklus C — Accessibility, Bug C.6)
+- **Accessibility: Login form field labels and error announcement.**
+  The email and password fields now have explicit `accessibilityLabel`
+  values (in addition to the placeholder) so VoiceOver reliably
+  announces them. The error message container is marked as an
+  accessibility element with `.isStaticText` trait and announced via
+  `accessibilityAddTraits`, so screen readers surface validation errors
+  immediately. (Zyklus C — Accessibility, Bug C.5)
 
 ### Fixed
 - **Send button touch target too small (36pt → 44pt).** Apple's Human

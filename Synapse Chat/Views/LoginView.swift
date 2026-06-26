@@ -72,6 +72,8 @@ struct LoginView: View {
                         .focused($focusedField, equals: .email)
                         .submitLabel(.next)
                         .onSubmit { focusedField = .password }
+                        .accessibilityLabel("Email address")
+                        .accessibilityHint("Enter your Synapse account email")
                         .accessibilityIdentifier("login.email")
                         .onChange(of: email) { _ in
                             // Clear local error as soon as the user edits.
@@ -86,6 +88,8 @@ struct LoginView: View {
                         .onSubmit {
                             Task { await submit() }
                         }
+                        .accessibilityLabel("Password")
+                        .accessibilityHint("Enter your Synapse account password")
                         .accessibilityIdentifier("login.password")
 
                     Button {
@@ -114,6 +118,7 @@ struct LoginView: View {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundColor(.red)
                                 .font(.footnote)
+                                .accessibilityHidden(true)
                             Text(error)
                                 .font(.footnote)
                                 .foregroundColor(.red)
@@ -121,6 +126,11 @@ struct LoginView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 4)
+                        // Bug C.5: Mark as accessibility element so VoiceOver
+                        // announces the error immediately when it appears.
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("Error: \(error)")
+                        .accessibilityAddTraits(.isStaticText)
                         .accessibilityIdentifier("login.error")
                     }
                 }
