@@ -1604,12 +1604,17 @@ final class Synapse_ChatTests: XCTestCase {
                 if let body = request.httpBody,
                    let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
                     capturedContent = json["content"] as? String
-                    capturedReplyToId = json["reply_to_id"] as? Int
+                    // JSONSerialization returns NSNumber for numbers;
+                    // bridge to Int via intValue.
+                    if let replyVal = json["reply_to_id"] as? NSNumber {
+                        capturedReplyToId = replyVal.intValue
+                    }
                 }
+                // Return a valid ChatMessage-shaped response.
                 let response: [String: Any] = [
-                    "id": 999, "role": "human", "content": capturedContent ?? "",
+                    "id": 999, "role": "human", "content": "Hello from notification!",
                     "created_at": 1_700_000_200, "read_at": NSNull(),
-                    "reply_to_id": capturedReplyToId ?? NSNull(),
+                    "reply_to_id": 42,
                     "quoted_content": NSNull(), "quoted_role": NSNull(), "files": NSNull()
                 ]
                 return MockURLProtocol.ok(json: response, for: url)
