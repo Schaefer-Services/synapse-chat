@@ -131,15 +131,17 @@ final class Synapse_ChatUITests: XCTestCase {
     func testNavigateToSettings() throws {
         let app = launchApp(authenticated: true)
 
-        // Wait for the chat screen, then switch to the Settings tab.
+        // Wait for the chat screen, then open the Settings sheet via
+        // the gear button in the navigation bar (replaces the former
+        // Settings tab).
         let chatInput = app.textFields["chat.input"]
         XCTAssertTrue(chatInput.waitForExistence(timeout: 10))
 
-        let settingsTab = app.tabBars.buttons["Settings"]
-        XCTAssertTrue(settingsTab.exists)
-        settingsTab.tap()
+        let settingsButton = app.buttons["chat.settings"]
+        XCTAssertTrue(settingsButton.exists)
+        settingsButton.tap()
 
-        // The theme picker should be visible.
+        // The theme picker should be visible inside the presented sheet.
         let themePicker = app.otherElements["settings.theme"]
         XCTAssertTrue(themePicker.waitForExistence(timeout: 5))
     }
@@ -148,12 +150,13 @@ final class Synapse_ChatUITests: XCTestCase {
     func testChangeTheme() throws {
         let app = launchApp(authenticated: true)
 
-        // Navigate to settings.
+        // Open settings via the gear button in the chat nav bar.
         let chatInput = app.textFields["chat.input"]
         XCTAssertTrue(chatInput.waitForExistence(timeout: 10))
 
-        let settingsTab = app.tabBars.buttons["Settings"]
-        settingsTab.tap()
+        let settingsButton = app.buttons["chat.settings"]
+        XCTAssertTrue(settingsButton.exists)
+        settingsButton.tap()
 
         // The theme picker is a segmented control with 3 segments:
         // System | Light | Dark. We tap the "Dark" segment.
@@ -177,9 +180,10 @@ final class Synapse_ChatUITests: XCTestCase {
         let chatInput = app.textFields["chat.input"]
         XCTAssertTrue(chatInput.waitForExistence(timeout: 10))
 
-        // Switch to settings and tap logout.
-        let settingsTab = app.tabBars.buttons["Settings"]
-        settingsTab.tap()
+        // Open settings via the gear button and tap logout.
+        let settingsButton = app.buttons["chat.settings"]
+        XCTAssertTrue(settingsButton.exists)
+        settingsButton.tap()
 
         let logoutButton = app.buttons["settings.logout"]
         XCTAssertTrue(logoutButton.waitForExistence(timeout: 5))

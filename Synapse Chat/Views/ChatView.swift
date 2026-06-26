@@ -20,6 +20,7 @@ struct ChatView: View {
     @State private var draftText: String = ""
     @State private var isShowingFilePicker = false
     @State private var pendingFiles: [URL] = []
+    @State private var isShowingSettings = false
     @FocusState private var inputIsFocused: Bool
 
     var body: some View {
@@ -34,6 +35,16 @@ struct ChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
+                // Leading slot: settings gear (replaces the old Settings tab).
+                ToolbarItem(placement: .navigation) {
+                    Button {
+                        isShowingSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Settings")
+                    .accessibilityIdentifier("chat.settings")
+                }
                 ToolbarItem(placement: .principal) {
                     headerView
                 }
@@ -71,6 +82,11 @@ struct ChatView: View {
         }, message: {
             Text(viewModel.error ?? "")
         })
+        // Settings is presented as a sheet from the gear button in the
+        // navigation bar (replaces the former second tab).
+        .sheet(isPresented: $isShowingSettings) {
+            SettingsView()
+        }
     }
 
     // MARK: - Header (status LED + last seen)
@@ -137,8 +153,25 @@ struct ChatView: View {
                         .id("bottomAnchor")
                 }
                 .padding(.vertical, 8)
+                // Give the bottom anchor a little extra room so the last
+                // bubble isn't flush against the input bar divider.
+                .padding(.bottom, 4)
             }
             .background(Color.appBackground)
+            // Tapping anywhere inside the messages list dismisses the
+            // keyboard (replaces the iOS default "Done" button on the
+            // keyboard accessory). `.interactively` lets the user drag
+            // the keyboard down with the scroll gesture; `.immediately`
+            // would be the simpler alternative but feels less polished.
+            #if os(iOS)
+            .scrollDismissesKeyboard(.interactively)
+            #endif
+            .onTapGesture {
+                // Also dismiss when the user taps a non-interactive area
+                // (e.g. empty space between messages) — scrollDismissesKeyboard
+                // only fires on actual scroll drags.
+                inputIsFocused = false
+            }
             .refreshable {
                 await viewModel.loadHistory()
             }
@@ -261,9 +294,20 @@ struct ChatView: View {
                     .background(Color.appSecondaryBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .focused($inputIsFocused)
-                    .submitLabel(.send)
+                    // `.return` renders the classic ↩ Return key on the
+                    // keyboard instead of the paper-plane icon that
+                    // `.send` would show. We don't submit on Return —
+                    // multi-line input on iOS uses Return for newlines,
+                    // and the explicit Send button to the right of the
+                    // field is the commit affordance.
+                    .submitLabel(.return)
                     .onSubmit {
-                        Task { await sendCurrentDraft() }
+                        // On iOS, Return inserts a newline (because the
+                        // field is multi-line aware via the default
+                        // text field behaviour); onSubmit is still fired
+                        // by hardware keyboards. We no-op here so the
+                        // explicit Send button stays the single commit
+                        // path on touch devices.
                     }
                     .accessibilityIdentifier("chat.input")
 
