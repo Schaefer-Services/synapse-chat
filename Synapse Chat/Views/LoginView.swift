@@ -30,6 +30,7 @@ struct LoginView: View {
     @State private var isSubmitting: Bool = false
     @State private var localError: String? = nil
     @State private var rateLimitMessage: String? = nil
+    @State private var isShowingRegister: Bool = false
     @FocusState private var focusedField: Field?
 
     /// Shared rate limiter — persists across view re-creation.
@@ -164,8 +165,25 @@ struct LoginView: View {
 
                 Spacer(minLength: 24)
 
-                // Link to the Synapse website
+                // Bug A2.3: Registration link — lets the user create an
+                // account without leaving the app.
                 VStack(spacing: 8) {
+                    Button {
+                        isShowingRegister = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("Don't have an account?")
+                                .foregroundColor(.secondary)
+                            Text("Sign up")
+                                .fontWeight(.semibold)
+                                .foregroundColor(.accentColor)
+                        }
+                        .font(.footnote)
+                    }
+                    .accessibilityIdentifier("login.signup")
+                    .accessibilityHint("Create a new Synapse account")
+
+                    // Link to the Synapse website
                     if let url = URL(string: "https://synapse.schaefer.zone") {
                         Link(destination: url) {
                             HStack(spacing: 4) {
@@ -194,6 +212,10 @@ struct LoginView: View {
             }
         }
         #endif
+        .fullScreenCover(isPresented: $isShowingRegister) {
+            RegisterView()
+                .environmentObject(auth)
+        }
         .onAppear {
             // Focus the email field on first appear so the user can
             // start typing immediately.

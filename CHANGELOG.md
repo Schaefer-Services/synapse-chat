@@ -9,6 +9,51 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 
 ## [Unreleased]
 
+### Added
+- **Native registration screen.** The app previously had no registration
+  flow — users had to visit `https://synapse.schaefer.zone` in a browser
+  to create an account, then return to the app to log in. This broke the
+  onboarding journey at the very first step. Added a `RegisterView` that
+  calls `POST /register` (server-confirmed endpoint) with email, password
+  (min 6 chars), and optional display name. On success, the returned JWT
+  is stored and the user is logged in immediately — no separate login
+  step needed. The registration form includes:
+  - Email + password + confirm-password fields with local validation.
+  - Optional display name field.
+  - Password strength indicator (weak/medium/strong).
+  - Inline error messages mapped from the server's `fieldErrors` response.
+  - Client-side password confirmation check before network call.
+  - Rate-limiter integration (reuses `LoginRateLimiter` for registration
+    failures too).
+  The `LoginView` now has a "Don't have an account? Sign up" link that
+  presents the `RegisterView` as a sheet. (Zyklus A — Onboarding, Bug A2.1)
+- **`SynapseAPI.register(email:password:displayName:)` method.** Calls
+  `POST /register` with `{email, password, display_name?}`. On success,
+  stores the JWT and returns the `UserInfo`. Maps 409 → `.emailExists`.
+  (Zyklus A — Onboarding infrastructure)
+- **`AuthManager.register(email:password:displayName:)` method.** Wraps
+  the API call, updates `isAuthenticated` and `currentUser` on success,
+  and surfaces errors via the `error` published property (same pattern
+  as `login`). (Zyklus A — Onboarding infrastructure)
+- **Welcoming empty state with example prompts.** The chat empty state
+  previously showed a generic "No messages yet" with a static icon. Now
+  it shows:
+  - A larger brain icon with a subtle gradient.
+  - A welcoming headline ("Start a conversation").
+  - A helpful subtitle explaining what the AI can do.
+  - Three tappable example prompt chips that pre-fill the input field:
+    "What can you do?", "Summarize my latest memories", "Help me write
+    a meeting summary".
+  Tapping a chip fills the input but doesn't auto-send, so the user can
+  edit before sending. (Zyklus A — Onboarding UX, Bug A2.2)
+
+### Changed
+- **LoginView now offers a registration link.** A "Don't have an
+  account? Sign up" text button appears below the Sign In button,
+  presenting the `RegisterView` as a full-screen cover. This completes
+  the onboarding loop: the user can now create an account entirely
+  within the app. (Zyklus A — Onboarding, Bug A2.3)
+
 ### Documentation
 - **README API endpoints corrected to match actual code.** The README
   documented fictional `/api/auth/login`, `/api/chats/{id}/messages`,

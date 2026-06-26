@@ -265,21 +265,72 @@ struct ChatView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "bubble.left.and.bubble.right")
-                .font(.system(size: 40))
-                .foregroundColor(.secondary)
-            Text("chat.no_messages")
-                .font(.headline)
-            Text("chat.empty_desc")
-                .font(.callout)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
+        // Bug A2.2: Welcoming empty state with example prompts.
+        // Previously showed a generic "No messages yet" with a static icon.
+        // Now shows a larger brain icon, welcoming headline, helpful
+        // subtitle, and three tappable example prompt chips that pre-fill
+        // the input field.
+        VStack(spacing: 16) {
+            Image(systemName: "brain.head.profile")
+                .font(.system(size: 56))
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [.accentColor, .accentColor.opacity(0.6)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .accessibilityHidden(true)
+
+            VStack(spacing: 6) {
+                Text("Start a conversation")
+                    .font(.title2.bold())
+                Text("Ask me anything, or try one of these prompts to get started:")
+                    .font(.callout)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            }
+
+            // Example prompt chips
+            VStack(spacing: 10) {
+                ForEach(examplePrompts, id: \.self) { prompt in
+                    Button {
+                        draftText = prompt
+                        inputIsFocused = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.up.circle.fill")
+                                .font(.caption)
+                                .foregroundColor(.accentColor)
+                            Text(prompt)
+                                .font(.callout)
+                                .foregroundColor(.primary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .background(Color.appSecondaryBackground)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Example prompt: \(prompt)")
+                    .accessibilityHint("Fills the input field with this prompt")
+                }
+            }
+            .padding(.horizontal, 24)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 60)
+        .padding(.vertical, 40)
     }
+
+    /// Example prompts shown in the empty state. Tapping a chip fills
+    /// the input field but doesn't auto-send, so the user can edit.
+    private let examplePrompts: [String] = [
+        "What can you do?",
+        "Summarize my latest memories",
+        "Help me write a meeting summary"
+    ]
 
     private var sendingIndicator: some View {
         HStack {

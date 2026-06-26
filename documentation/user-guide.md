@@ -64,12 +64,24 @@ Two options:
 
 ## 2. Login
 
+### Sign in
+
 1. Launch Synapse Chat.
 2. On the welcome screen, tap **Sign In**.
 3. Enter the **email** and **password** of your Synapse account.
-   > No account yet? Create one at <https://synapse.schaefer.zone>.
 4. Tap **Sign In**. You'll see a short "Signing in…" indicator.
 5. After successful login, you'll land directly in your chat conversation.
+
+### Create a new account
+
+1. On the welcome screen, tap **"Don't have an account? Sign up"**.
+2. Enter your **email**, a **password** (minimum 6 characters), and
+   **confirm** the password.
+3. Optionally enter a **display name** (shown to the AI).
+4. Tap **Sign Up**. If successful, you're logged in immediately.
+
+> The password strength indicator helps you choose a secure password.
+> Green (strong) requires a mix of uppercase, lowercase, and digits.
 
 ### Forgot password?
 

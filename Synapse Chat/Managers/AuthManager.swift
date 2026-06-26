@@ -99,6 +99,37 @@ class AuthManager: ObservableObject {
         }
     }
 
+    // MARK: - Registration (Zyklus A, Bug A2.1)
+
+    /// Attempts to register a new account with email + password + optional
+    /// display name. On success, the server returns a JWT which is stored
+    /// in the Keychain, and `isAuthenticated` flips to `true` so the user
+    /// is logged in immediately without a separate login step.
+    ///
+    /// On failure, `error` is set with a user-facing message and
+    /// `isAuthenticated` stays `false`. The server returns 409 when the
+    /// email is already registered; this is mapped to a clear message.
+    func register(email: String, password: String, displayName: String? = nil) async {
+        isLoading = true
+        error = nil
+        defer { isLoading = false }
+
+        do {
+            let user = try await api.register(email: email, password: password, displayName: displayName)
+            currentUser = user
+            persistUserInfo(user)
+            isAuthenticated = true
+        } catch let apiError as SynapseAPIError {
+            error = apiError.errorDescription
+            isAuthenticated = false
+            keychain.delete()
+        } catch {
+            self.error = error.localizedDescription
+            isAuthenticated = false
+            keychain.delete()
+        }
+    }
+
     // MARK: - Logout
 
     /// Logs the user out. Always clears local state, even if the server

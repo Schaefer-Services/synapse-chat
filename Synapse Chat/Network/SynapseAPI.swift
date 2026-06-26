@@ -232,6 +232,24 @@ final class SynapseAPI: Sendable {
         return resp.user
     }
 
+    /// POST /register — creates a new user account and returns a JWT.
+    /// On success the token is persisted to the Keychain so the user is
+    /// logged in immediately without a separate login step.
+    ///
+    /// The server requires `email` and `password` (min 6 chars).
+    /// `display_name` is optional. Returns 409 if the email is already
+    /// registered.
+    @discardableResult
+    nonisolated func register(email: String, password: String, displayName: String? = nil) async throws -> UserInfo {
+        let body = try encoder.encode(RegisterBody(email: email, password: password, display_name: displayName))
+        var req = try makeRequest(path: "/register", method: "POST", authenticated: false)
+        req.httpBody = body
+
+        let resp: LoginResponse = try await perform(req)
+        keychain.save(token: resp.token)
+        return resp.user
+    }
+
     /// POST /logout — invalidates the session on the server (best-effort).
     /// Always clears the local token, even if the network call fails
     /// or no token was stored to begin with.
@@ -698,6 +716,14 @@ final class SynapseAPI: Sendable {
 nonisolated private struct LoginBody: Encodable {
     let email: String
     let password: String
+}
+
+/// Request body for POST /register. `display_name` is optional and
+/// encoded as `null` when nil (the server accepts both absence and null).
+nonisolated private struct RegisterBody: Encodable {
+    let email: String
+    let password: String
+    let display_name: String?
 }
 
 nonisolated private struct SendMessageBody: Encodable {

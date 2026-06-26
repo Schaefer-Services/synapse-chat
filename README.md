@@ -65,6 +65,7 @@ Key properties:
 
 ### Account & Settings
 - 🔐 Secure login with bcrypt-hashed passwords
+- 📝 In-app registration (email + password + optional display name)
 - 🌗 Theme: Automatic / Light / Dark
 - 🌍 Language: 20 built-in localizations
 - 🔔 Per-device push notification toggles
@@ -275,6 +276,11 @@ token stored in the Keychain.
 ### Authentication
 
 ```
+POST /register                (no auth)
+  Body: { "email": "...", "password": "...", "display_name": "..."? }
+  → 200 { "status": "registered", "token": "<jwt>", "user": { "id", "email" } }
+  → 409 if email already registered
+
 POST /login                    (no auth)
   Body: { "email": "...", "password": "..." }
   → 200 { "status": "ok", "token": "<jwt>", "user": { "id", "email", "display_name" } }

@@ -53,3 +53,6 @@
 "common.ok" = "OK";
 "common.sign_out" = "Sign Out";
 "common.version" = "Version";
+
+/* Registration screen */
+"register.create_account" = "Skapa ditt konto";

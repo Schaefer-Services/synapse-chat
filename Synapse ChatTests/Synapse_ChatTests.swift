@@ -2844,4 +2844,180 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertNotNil(withDates.createdDate, "createdDate should not be nil when created_at is set")
         XCTAssertNotNil(withDates.updatedDate, "updatedDate should not be nil when updated_at is set")
     }
+
+    // MARK: - Registration Tests (Zyklus A, Bug A2.1)
+
+    /// Verifies that SynapseAPI.register() sends the correct request
+    /// to /register and stores the returned JWT.
+    func testRegisterSuccess() async throws {
+        let api = makeMockAPI()
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            // Verify it's hitting /register
+            XCTAssertTrue(url.path.hasSuffix("/register"), "Should call /register")
+
+            // Decode the request body to verify fields
+            let body = try! JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+            XCTAssertEqual(body["email"] as? String, "newuser@example.com")
+            XCTAssertEqual(body["password"] as? String, "password123")
+            XCTAssertEqual(body["display_name"] as? String, "New User")
+
+            let resp: [String: Any] = [
+                "status": "registered",
+                "token": "jwt-new-user-456",
+                "user": [
+                    "id": "user-new-1",
+                    "email": "newuser@example.com"
+                ]
+            ]
+            return MockURLProtocol.ok(json: resp, for: url)
+        }
+
+        let user = try await api.register(
+            email: "newuser@example.com",
+            password: "password123",
+            displayName: "New User"
+        )
+        XCTAssertEqual(user.id, "user-new-1")
+        XCTAssertEqual(user.email, "newuser@example.com")
+        XCTAssertEqual(api.keychain.load(), "jwt-new-user-456",
+                       "JWT should be stored after successful registration")
+    }
+
+    /// Verifies that register() maps 409 to .emailExists.
+    func testRegisterEmailExists() async throws {
+        let api = makeMockAPI()
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            return MockURLProtocol.error(status: 409, body: "{\"error\":\"exists\"}", for: url)
+        }
+
+        do {
+            _ = try await api.register(email: "existing@example.com", password: "password123")
+            XCTFail("Expected register to throw .emailExists")
+        } catch let error as SynapseAPIError {
+            XCTAssertEqual(error, .emailExists,
+                           "409 should map to .emailExists")
+        }
+        XCTAssertNil(api.keychain.load(),
+                     "No JWT should be stored on registration failure")
+    }
+
+    /// Verifies that register() works without a display name (nil case).
+    func testRegisterWithoutDisplayName() async throws {
+        let api = makeMockAPI()
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            let body = try! JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+            XCTAssertEqual(body["email"] as? String, "noname@example.com")
+            XCTAssertEqual(body["password"] as? String, "password123")
+            // display_name should be present but nil
+            XCTAssertTrue(body.keys.contains("display_name"),
+                          "display_name key should be present even when nil")
+
+            let resp: [String: Any] = [
+                "status": "registered",
+                "token": "jwt-no-name-789",
+                "user": ["id": "user-2", "email": "noname@example.com"]
+            ]
+            return MockURLProtocol.ok(json: resp, for: url)
+        }
+
+        let user = try await api.register(
+            email: "noname@example.com",
+            password: "password123",
+            displayName: nil
+        )
+        XCTAssertEqual(user.email, "noname@example.com")
+        XCTAssertEqual(api.keychain.load(), "jwt-no-name-789")
+    }
+
+    /// Verifies that AuthManager.register() updates state correctly.
+    @MainActor
+    func testAuthManagerRegisterSuccess() async {
+        let api = makeMockAPI()
+        let auth = AuthManager(api: api, keychain: api.keychain)
+
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            let resp: [String: Any] = [
+                "status": "registered",
+                "token": "jwt-auth-test",
+                "user": ["id": "user-auth-1", "email": "authtest@example.com",
+                         "display_name": "Auth Test"]
+            ]
+            return MockURLProtocol.ok(json: resp, for: url)
+        }
+
+        XCTAssertFalse(auth.isAuthenticated, "Should start unauthenticated")
+
+        await auth.register(
+            email: "authtest@example.com",
+            password: "password123",
+            displayName: "Auth Test"
+        )
+
+        XCTAssertTrue(auth.isAuthenticated, "Should be authenticated after registration")
+        XCTAssertEqual(auth.currentUser?.email, "authtest@example.com")
+        XCTAssertEqual(auth.currentUser?.displayName, "Auth Test")
+        XCTAssertNil(auth.error, "No error should be set on success")
+    }
+
+    /// Verifies that AuthManager.register() handles email-exists error.
+    @MainActor
+    func testAuthManagerRegisterEmailExists() async {
+        let api = makeMockAPI()
+        let auth = AuthManager(api: api, keychain: api.keychain)
+
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            return MockURLProtocol.error(status: 409, body: "{\"error\":\"exists\"}", for: url)
+        }
+
+        await auth.register(email: "existing@example.com", password: "password123")
+
+        XCTAssertFalse(auth.isAuthenticated, "Should not be authenticated on failure")
+        XCTAssertNotNil(auth.error, "Error should be set")
+        XCTAssertTrue(auth.error?.contains("already exists") ?? false,
+                      "Error should mention 'already exists'")
+    }
+
+    // MARK: - Password Strength Tests (Zyklus A, Bug A2.1)
+
+    /// Verifies password strength rating for various passwords.
+    func testPasswordStrength() {
+        // Too short (< 6 chars)
+        let tooShort = RegisterView.passwordStrength("abc")
+        XCTAssertEqual(tooShort.segmentCount, 0, "Short password should be 0 segments")
+        XCTAssertEqual(tooShort.label, "too short")
+
+        // Weak: 6+ chars but no mixed case or digits
+        let weak = RegisterView.passwordStrength("abcdef")
+        XCTAssertEqual(weak.segmentCount, 1, "Lowercase only should be weak (1 segment)")
+        XCTAssertEqual(weak.label, "weak")
+
+        // Medium: 6+ chars + upper + lower
+        let medium = RegisterView.passwordStrength("Abcdef")
+        XCTAssertEqual(medium.segmentCount, 2, "Mixed case should be medium (2 segments)")
+        XCTAssertEqual(medium.label, "medium")
+
+        // Strong: 6+ chars + upper + lower + digit
+        let strong = RegisterView.passwordStrength("Abcde1")
+        XCTAssertEqual(strong.segmentCount, 3, "Mixed case + digit should be strong (3 segments)")
+        XCTAssertEqual(strong.label, "strong")
+
+        // Strong with special chars
+        let strongSpecial = RegisterView.passwordStrength("P@ssw0rd")
+        XCTAssertEqual(strongSpecial.segmentCount, 3, "Complex password should be strong")
+    }
+
+    /// Verifies that RegisterView.isValidEmail reuses LoginView's validator.
+    func testRegisterViewEmailValidation() {
+        XCTAssertTrue(RegisterView.isValidEmail("user@example.com"),
+                      "Valid email should pass")
+        XCTAssertFalse(RegisterView.isValidEmail("invalid"),
+                       "Invalid email should fail")
+        XCTAssertFalse(RegisterView.isValidEmail("a@b.c"),
+                       "Too-short TLD should fail")
+    }
 }
