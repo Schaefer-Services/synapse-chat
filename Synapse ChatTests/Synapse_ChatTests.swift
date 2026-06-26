@@ -2177,4 +2177,41 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertEqual(shared.baseURL, SynapseAPI.productionBaseURL,
                        "Shared instance should use production URL")
     }
+
+    // --- Bug E.6: Optimistic update for memory verification ---
+
+    /// Verifies that MemoryEntry can be constructed with a flipped
+    /// `verified` flag for optimistic updates. This tests the
+    /// struct's memberwise initializer, which is used by the
+    /// toggleVerification optimistic update.
+    func testMemoryEntryOptimisticUpdate() {
+        let original = MemoryEntry(
+            id: "mem-123",
+            content: "Test memory content",
+            category: "fact",
+            tags: ["test"],
+            source: "chat",
+            confidence: 0.85,
+            created_at: 1000,
+            updated_at: 2000,
+            verified: false
+        )
+        XCTAssertFalse(original.isVerified, "Should start unverified")
+
+        // Flip the verified flag (optimistic update pattern).
+        let updated = MemoryEntry(
+            id: original.id,
+            content: original.content,
+            category: original.category,
+            tags: original.tags,
+            source: original.source,
+            confidence: original.confidence,
+            created_at: original.created_at,
+            updated_at: original.updated_at,
+            verified: !original.isVerified
+        )
+        XCTAssertTrue(updated.isVerified, "Optimistic update should flip verified")
+        XCTAssertEqual(updated.id, original.id, "ID should be preserved")
+        XCTAssertEqual(updated.content, original.content, "Content should be preserved")
+    }
 }

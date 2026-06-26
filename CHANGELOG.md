@@ -58,6 +58,16 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
   always fetches everything newer than the last seen message regardless
   of the interval. Expected battery savings: ~60% for idle users.
   (Zyklus E — Performance, Bug E.5)
+- **Optimistic update for memory verification toggle.** Tapping the
+  verify/unverify button in the Memory Browser previously triggered a
+  full list reload (GET /memory or GET /memory/search) after every
+  toggle. For a user with 100 memories, this meant re-downloading and
+  re-rendering the entire list just to flip one boolean. Now the UI
+  updates immediately (optimistic update) and the API call happens in
+  the background. On failure, the change is reverted with an error
+  message. This eliminates the loading spinner and network round-trip
+  from the critical interaction path.
+  (Zyklus E — Performance, Bug E.6)
 
 ### Security
 - **Client-side login rate limiting (exponential backoff).** The app

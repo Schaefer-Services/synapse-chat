@@ -249,21 +249,42 @@ struct MemoryBrowserView: View {
     }
 
     private func toggleVerification(_ memory: MemoryEntry) async {
+        // Optimistic update: flip the verified flag in the local list
+        // immediately so the UI responds without a full reload.
+        let index = memories.firstIndex(where: { $0.id == memory.id })
+        let newVerified: Bool? = !memory.isVerified
+        if let index = index {
+            memories[index] = MemoryEntry(
+                id: memory.id,
+                content: memory.content,
+                category: memory.category,
+                tags: memory.tags,
+                source: memory.source,
+                confidence: memory.confidence,
+                created_at: memory.created_at,
+                updated_at: memory.updated_at,
+                verified: newVerified
+            )
+        }
+
         do {
             if memory.isVerified {
                 _ = try await api.unverifyMemory(id: memory.id)
             } else {
                 _ = try await api.verifyMemory(id: memory.id)
             }
-            // Reload to reflect the change.
-            if searchText.isEmpty {
-                await loadMemories()
-            } else {
-                await searchMemories(query: searchText)
-            }
+            // No full reload needed — the optimistic update is already applied.
         } catch let apiError as SynapseAPIError {
+            // Revert the optimistic update on failure.
+            if let index = index {
+                memories[index] = memory
+            }
             self.error = apiError.errorDescription
         } catch {
+            // Revert the optimistic update on failure.
+            if let index = index {
+                memories[index] = memory
+            }
             self.error = error.localizedDescription
         }
     }
