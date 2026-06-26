@@ -1807,4 +1807,124 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertFalse(memory.isVerified)
         XCTAssertNil(memory.confidenceLabel)
     }
+
+    // MARK: - LoginRateLimiter tests (Bug D.2)
+
+    /// Verifies that the rate limiter allows attempts before the
+    /// threshold (3 failures) and blocks after.
+    @MainActor
+    func testLoginRateLimiterAllowsBeforeThreshold() {
+        let limiter = LoginRateLimiter()
+        let email = "test-ratelimit-\(UUID().uuidString)@example.com"
+
+        // 0 failures — should be allowed.
+        XCTAssertTrue(limiter.canAttempt(email: email),
+                      "No failures yet — attempt should be allowed.")
+        XCTAssertEqual(limiter.cooldownRemaining(for: email), 0,
+                       "No cooldown before any failures.")
+
+        // 1 failure — still allowed (threshold is 3).
+        limiter.recordFailure(email: email)
+        XCTAssertTrue(limiter.canAttempt(email: email),
+                      "1 failure — attempt should still be allowed.")
+        XCTAssertEqual(limiter.cooldownRemaining(for: email), 0)
+
+        // 2 failures — still allowed.
+        limiter.recordFailure(email: email)
+        XCTAssertTrue(limiter.canAttempt(email: email),
+                      "2 failures — attempt should still be allowed.")
+        XCTAssertEqual(limiter.cooldownRemaining(for: email), 0)
+
+        // Clean up.
+        limiter.recordSuccess(email: email)
+    }
+
+    /// Verifies that after 3 failures, a 5-second cooldown kicks in.
+    @MainActor
+    func testLoginRateLimiterCooldownAfter3Failures() {
+        let limiter = LoginRateLimiter()
+        let email = "test-ratelimit-3-\(UUID().uuidString)@example.com"
+
+        limiter.recordFailure(email: email)
+        limiter.recordFailure(email: email)
+        limiter.recordFailure(email: email)
+
+        XCTAssertFalse(limiter.canAttempt(email: email),
+                       "3 failures — attempt should be blocked by cooldown.")
+        let remaining = limiter.cooldownRemaining(for: email)
+        XCTAssertGreaterThan(remaining, 0, "Cooldown should be active.")
+        XCTAssertLessThanOrEqual(remaining, 5,
+                                 "Cooldown after 3 failures should be ≤ 5s.")
+
+        // Clean up.
+        limiter.recordSuccess(email: email)
+    }
+
+    /// Verifies that the rate limiter resets on successful login.
+    @MainActor
+    func testLoginRateLimiterResetsOnSuccess() {
+        let limiter = LoginRateLimiter()
+        let email = "test-ratelimit-reset-\(UUID().uuidString)@example.com"
+
+        // Accumulate 5 failures (30s cooldown).
+        for _ in 0..<5 {
+            limiter.recordFailure(email: email)
+        }
+        XCTAssertFalse(limiter.canAttempt(email: email))
+
+        // Successful login resets the counter.
+        limiter.recordSuccess(email: email)
+
+        XCTAssertTrue(limiter.canAttempt(email: email),
+                      "After successful login, rate limiter should reset.")
+        XCTAssertEqual(limiter.cooldownRemaining(for: email), 0)
+    }
+
+    /// Verifies that the rate limiter is per-email — failures for one
+    /// email don't affect another.
+    @MainActor
+    func testLoginRateLimiterIsPerEmail() {
+        let limiter = LoginRateLimiter()
+        let email1 = "test-ratelimit-a-\(UUID().uuidString)@example.com"
+        let email2 = "test-ratelimit-b-\(UUID().uuidString)@example.com"
+
+        // 5 failures on email1.
+        for _ in 0..<5 {
+            limiter.recordFailure(email: email1)
+        }
+        XCTAssertFalse(limiter.canAttempt(email: email1),
+                       "email1 should be rate-limited.")
+
+        // email2 should be unaffected.
+        XCTAssertTrue(limiter.canAttempt(email: email2),
+                      "email2 should not be affected by email1's failures.")
+        XCTAssertEqual(limiter.cooldownRemaining(for: email2), 0)
+
+        // Clean up.
+        limiter.recordSuccess(email: email1)
+        limiter.recordSuccess(email: email2)
+    }
+
+    /// Verifies that the cooldown message is nil when no cooldown is
+    /// active, and non-nil when one is.
+    @MainActor
+    func testLoginRateLimiterCooldownMessage() {
+        let limiter = LoginRateLimiter()
+        let email = "test-ratelimit-msg-\(UUID().uuidString)@example.com"
+
+        XCTAssertNil(limiter.cooldownMessage(for: email),
+                     "No cooldown message before any failures.")
+
+        limiter.recordFailure(email: email)
+        limiter.recordFailure(email: email)
+        limiter.recordFailure(email: email)
+
+        let msg = limiter.cooldownMessage(for: email)
+        XCTAssertNotNil(msg, "Cooldown message should be present after 3 failures.")
+        XCTAssertTrue(msg?.contains("wait") ?? false,
+                      "Cooldown message should mention waiting.")
+
+        // Clean up.
+        limiter.recordSuccess(email: email)
+    }
 }

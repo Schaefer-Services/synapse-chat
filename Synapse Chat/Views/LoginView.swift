@@ -29,7 +29,13 @@ struct LoginView: View {
     @State private var password: String = ""
     @State private var isSubmitting: Bool = false
     @State private var localError: String? = nil
+    @State private var rateLimitMessage: String? = nil
     @FocusState private var focusedField: Field?
+
+    /// Shared rate limiter — persists across view re-creation.
+    /// Owned by the View as a plain property (not @StateObject) because
+    /// it has no @Published state; the UI reads it via @State refresh.
+    private let rateLimiter = LoginRateLimiter()
 
     private enum Field: Hashable {
         case email
@@ -133,6 +139,26 @@ struct LoginView: View {
                         .accessibilityAddTraits(.isStaticText)
                         .accessibilityIdentifier("login.error")
                     }
+
+                    // Bug D.2: Show rate-limit cooldown message when active.
+                    if let rateMsg = rateLimitMessage {
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "clock.badge.exclamationmark")
+                                .foregroundColor(.orange)
+                                .font(.footnote)
+                                .accessibilityHidden(true)
+                            Text(rateMsg)
+                                .font(.footnote)
+                                .foregroundColor(.orange)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("Rate limited: \(rateMsg)")
+                        .accessibilityAddTraits(.isStaticText)
+                        .accessibilityIdentifier("login.ratelimit")
+                    }
                 }
                 .padding(.horizontal, 32)
 
@@ -231,10 +257,29 @@ struct LoginView: View {
             return
         }
 
+        // Bug D.2: Client-side rate limiting — check before network call.
+        guard rateLimiter.canAttempt(email: trimmedEmail) else {
+            rateLimitMessage = rateLimiter.cooldownMessage(for: trimmedEmail)
+                ?? "Too many failed attempts. Please wait before retrying."
+            return
+        }
+        rateLimitMessage = nil
+
         isSubmitting = true
         localError = nil
         defer { isSubmitting = false }
         await auth.login(email: trimmedEmail, password: password)
+
+        // Record the outcome for rate limiting.
+        if auth.isAuthenticated {
+            rateLimiter.recordSuccess(email: trimmedEmail)
+        } else if auth.error != nil {
+            rateLimiter.recordFailure(email: trimmedEmail)
+            // If the failure pushed us into a cooldown, show the message.
+            if let cooldown = rateLimiter.cooldownMessage(for: trimmedEmail) {
+                rateLimitMessage = cooldown
+            }
+        }
     }
 }
 

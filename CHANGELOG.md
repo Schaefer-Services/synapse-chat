@@ -9,7 +9,51 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 
 ## [Unreleased]
 
+### Security
+- **Client-side login rate limiting (exponential backoff).** The app
+  had no client-side protection against brute-force login attempts.
+  While the server enforces rate limiting (HTTP 429), the client would
+  happily fire unlimited login requests as fast as the user (or an
+  automation script) could tap "Sign In". This enables:
+  1. Credential stuffing attacks from the device.
+  2. Unnecessary server load.
+  3. Poor UX — the user gets generic 429 errors without local feedback.
+  Added `LoginRateLimiter` (a `@MainActor` class tracking attempts per
+  email address) that enforces exponential backoff:
+  - After 3 failed attempts: 5s cooldown
+  - After 5 failed attempts: 30s cooldown
+  - After 8 failed attempts: 5min cooldown (and shows a warning)
+  The cooldown is per-email, so a typo in one email doesn't block
+  another. `LoginView.submit()` now checks the rate limiter before
+  calling `auth.login()` and shows the remaining cooldown time inline.
+  The limiter resets on successful login. (Zyklus D — Security, Bug D.2)
+- **`print()` statement audit completed — no leaks found.** A systematic
+  audit using a Python script confirmed that ALL 11 `print()` calls
+  across `AuthManager`, `ChatViewModel`, `SettingsViewModel`,
+  `PushManager`, and `SynapseAppDelegate` are correctly wrapped in
+  `#if DEBUG` blocks and are compiled out of release builds. The
+  `SynapseAPI.performRaw` body-snippet logging is also `#if DEBUG`
+  guarded. No production log leaks exist. This audit was prompted by
+  the initial appearance of unguarded prints (which turned out to be
+  a grep false-positive — the `#if DEBUG` lines were filtered out by
+  the search pattern). Documenting the clean bill of health here so
+  future cycles don't re-investigate. (Zyklus D — Security audit)
+- **App Transport Security (ATS) configuration audited — secure.**
+  The `Info.plist` contains no `NSAppTransportSecurity` dictionary,
+  which means the iOS default ATS policy applies: HTTPS-only with
+  TLS 1.2+ minimum, no arbitrary HTTP loads allowed. This is the most
+  secure configuration. No changes needed. The `productionBaseURL`
+  uses `https://`. Documenting the clean bill of health so future
+  cycles don't re-investigate. (Zyklus D — Security audit)
+
 ### Added
+- **`LoginRateLimiter`** — tracks failed login attempts per email and
+  enforces exponential backoff. Persists attempt counts to
+  `UserDefaults` (not the Keychain — the data is not secret, just a
+  counter). Exposes `canAttempt(email:) -> Bool` and
+  `cooldownRemaining(for:) -> TimeInterval` for the UI. Resets on
+  successful login via `recordSuccess(email:)`.
+  (Zyklus D — Security infrastructure)
 - **Accessibility: Reduce Motion support for typing indicator.** The
   `TypingDotsView` used a `.repeatForever()` animation that ignores the
   user's "Reduce Motion" accessibility setting. Users with motion
