@@ -16,14 +16,11 @@ import UniformTypeIdentifiers
 struct ChatView: View {
 
     @StateObject private var viewModel = ChatViewModel()
-    @StateObject private var downloadManager = FileDownloadManager()
 
     @State private var draftText: String = ""
     @State private var isShowingFilePicker = false
     @State private var pendingFiles: [URL] = []
     @State private var isShowingSettings = false
-    @State private var downloadingFile: ChatFile?
-    @State private var previewItem: PreviewItem?
     @FocusState private var inputIsFocused: Bool
 
     var body: some View {
@@ -68,7 +65,7 @@ struct ChatView: View {
             .background(Color.appBackground)
         }
         .overlay {
-            if let downloading = downloadingFile {
+            if let downloading = viewModel.downloadingFile {
                 FileDownloadOverlay(filename: downloading.filename)
             }
         }
@@ -97,10 +94,10 @@ struct ChatView: View {
         }
         // File preview sheet (QuickLook on iOS / open-in-default-app on
         // macOS). Presented after `openFile` finishes downloading.
-        .sheet(item: $previewItem) { item in
+        .sheet(item: $viewModel.previewItem) { item in
             FilePreviewView(fileURL: item.url, isPresented: Binding(
-                get: { previewItem != nil },
-                set: { if !$0 { previewItem = nil } }
+                get: { viewModel.previewItem != nil },
+                set: { if !$0 { viewModel.previewItem = nil } }
             ))
         }
     }
@@ -425,22 +422,11 @@ struct ChatView: View {
     }
 
     private func openFile(_ file: ChatFile) {
-        // Download the binary via SynapseAPI.downloadFile(id:), write it
-        // to the caches subdirectory, then present the platform preview.
-        // A loading indicator is shown via `downloadingFile` while the
-        // network request is in flight; errors surface through the
-        // existing error alert.
-        guard downloadingFile == nil else { return }  // prevent duplicate taps
-        downloadingFile = file
-        Task {
-            do {
-                let localURL = try await downloadManager.downloadAndCache(file)
-                previewItem = PreviewItem(url: localURL)
-            } catch {
-                viewModel.error = "Could not open \(file.filename): \(error.localizedDescription)"
-            }
-            downloadingFile = nil
-        }
+        // Delegates to the ViewModel, which owns the FileDownloadManager
+        // and drives the `downloadingFile` / `previewItem` published
+        // state. Kept as a thin wrapper so MessageBubbleView's
+        // `onOpenFile` callback signature stays unchanged.
+        viewModel.openFile(file)
     }
 }
 

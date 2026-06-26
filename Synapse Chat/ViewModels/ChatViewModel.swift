@@ -30,10 +30,13 @@ final class ChatViewModel: ObservableObject {
     @Published var error: String?
     @Published var isSending = false
     @Published var replyTo: ChatMessage?
+    @Published var downloadingFile: ChatFile?
+    @Published var previewItem: PreviewItem?
 
     // MARK: - Private
 
     private let api: SynapseAPI
+    private let downloadManager: FileDownloadManager
     /// Holds the polling task handle. Mutation is MainActor-only (via
     /// `startPolling` / `stopPolling`). Reads from `nonisolated deinit`
     /// are safe because by the time `deinit` runs, no other reference to
@@ -56,8 +59,9 @@ final class ChatViewModel: ObservableObject {
     /// `api` is injectable so unit tests can attach a mock `URLSession`
     /// via `SynapseAPI(session:)`. Production callers should use the
     /// default (`SynapseAPI()`).
-    init(api: SynapseAPI = SynapseAPI()) {
+    init(api: SynapseAPI = SynapseAPI(), downloadManager: FileDownloadManager? = nil) {
         self.api = api
+        self.downloadManager = downloadManager ?? FileDownloadManager(api: api)
     }
 
     /// Stops the poll loop before deallocation. Marked `nonisolated` so
@@ -312,6 +316,27 @@ final class ChatViewModel: ObservableObject {
 
     func cancelReply() {
         replyTo = nil
+    }
+
+    // MARK: - File download / preview
+
+    /// Downloads a file attachment and prepares it for in-app preview.
+    /// Sets `downloadingFile` while the network request is in flight
+    /// (drives a loading overlay in the view), then sets `previewItem`
+    /// on success so the view can present a QuickLook / system preview.
+    /// Errors surface through the existing `error` property.
+    func openFile(_ file: ChatFile) {
+        guard downloadingFile == nil else { return }  // prevent duplicate taps
+        downloadingFile = file
+        Task {
+            do {
+                let localURL = try await downloadManager.downloadAndCache(file)
+                previewItem = PreviewItem(url: localURL)
+            } catch {
+                self.error = "Could not open \(file.filename): \(error.localizedDescription)"
+            }
+            downloadingFile = nil
+        }
     }
 
     // MARK: - Helpers
