@@ -2,10 +2,35 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>UIBackgroundModes</key>
-	<array>
-		<string>remote-notification</string>
-		<string>fetch</string>
-	</array>
+        <!--
+                App Encryption Documentation (Export Compliance)
+
+                Set to false to declare that the app does NOT use any non-exempt
+                encryption algorithms. This answers "None of the algorithms
+                mentioned above" on Apple's App Store Connect encryption
+                questionnaire, which:
+
+                  1. Skips the annual export-compliance prompt that would
+                     otherwise block every TestFlight upload for manual review.
+                  2. Lets `fastlane pilot` automatically release each new build
+                     to internal testers without a human clicking "Submit for
+                     Review" on the encryption form.
+
+                The app uses only:
+                  - HTTPS (TLS) for transport — exempt under category (b) of
+                    the US Export Administration Regulations (EAR).
+                  - The iOS Keychain Services API for token storage — exempt
+                    because it is part of the OS, not custom encryption.
+
+                No custom cryptographic code is included.
+        -->
+        <key>ITSAppUsesNonExemptEncryption</key>
+        <false/>
+
+        <key>UIBackgroundModes</key>
+        <array>
+                <string>remote-notification</string>
+                <string>fetch</string>
+        </array>
 </dict>
 </plist>
