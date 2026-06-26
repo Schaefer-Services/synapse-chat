@@ -55,7 +55,14 @@ final class SettingsViewModel: ObservableObject {
 
         self.theme = ThemeMode(rawValue: storedTheme ?? "") ?? .system
         self.language = storedLang ?? Self.defaultLanguage()
-        self.pushEnabled = storedPush ?? false
+        // Default to `true` to match `AppSettings.default.pushEnabled`.
+        // Previously this defaulted to `false`, which meant a first-launch
+        // user had push silently disabled even though the AppSettings
+        // model claimed it should be on. The actual permission prompt
+        // is gated by `PushManager.requestPermission()` in the App entry
+        // point, so defaulting to `true` here only controls whether we
+        // *ask* the system for permission on first authenticated launch.
+        self.pushEnabled = storedPush ?? true
         self.userInfo = Self.loadUserInfo()
 
         // DidSet will not fire during init, so we are safe.
@@ -75,7 +82,7 @@ final class SettingsViewModel: ObservableObject {
             theme = .system
         }
         language = storedLang ?? Self.defaultLanguage()
-        pushEnabled = storedPush ?? false
+        pushEnabled = storedPush ?? true
         userInfo = Self.loadUserInfo()
     }
 

@@ -10,6 +10,15 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 ## [Unreleased]
 
 ### Fixed
+- **`SettingsViewModel.pushEnabled` default now matches `AppSettings.default.pushEnabled`.**
+  Previously the ViewModel defaulted `pushEnabled` to `false` when no
+  stored value existed, while `AppSettings.default.pushEnabled` was `true`.
+  This inconsistency meant a first-launch user had push silently disabled
+  in the ViewModel even though the spec said it should be on. Both `init`
+  and `loadSettings` now default to `true`, matching the model. The actual
+  permission prompt is still gated by `PushManager.requestPermission()` in
+  the App entry point, so defaulting to `true` here only controls whether
+  we *ask* the system for permission on first authenticated launch.
 - **`ChatViewModel.pollForNewMessages` no longer suppressed during initial load.**
   Previously a `guard !isLoading else { return }` caused the post-send poll
   triggered by `sendMessage` to be silently dropped whenever `loadHistory`
@@ -24,6 +33,14 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
   polling infrastructure is now a structured `Task` whose handle is stored
   in a `nonisolated(unsafe)` property; `deinit` calls `Task.cancel()` which
   is itself nonisolated and thread-safe.
+
+### Documentation
+- **Bug 1.9 retracted.** Initial review claimed
+  `AuthManager.loadCachedUserInfo(from:)` was dead code. On closer
+  inspection it IS called from `AuthManager.init` (line 73) to eagerly
+  load the cached user profile before `restoreSession()` finishes its
+  network round-trip. No code change needed; the function is correct
+  as written.
 
 ### Changed
 - **`ChatViewModel` polling switched from `Timer` to structured `Task`.**

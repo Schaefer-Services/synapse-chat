@@ -1020,6 +1020,35 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertEqual(stored, true)
     }
 
+    /// Regression test for Bug 1.8: a first-launch user (no stored value)
+    /// must have `pushEnabled == true` to match `AppSettings.default.pushEnabled`.
+    /// Previously the ViewModel defaulted to `false`, silently disabling
+    /// push for new users.
+    @MainActor
+    func testDefaultPushEnabledIsTrueOnFirstLaunch() {
+        // Ensure no stored value exists.
+        UserDefaults.standard.removeObject(forKey: "synapse.settings.pushEnabled")
+        defer { UserDefaults.standard.removeObject(forKey: "synapse.settings.pushEnabled") }
+
+        let vm = SettingsViewModel()
+        XCTAssertEqual(vm.pushEnabled, true,
+                       "First-launch pushEnabled must default to true (matches AppSettings.default)")
+    }
+
+    /// Regression test for the same bug, but via `loadSettings()` instead
+    /// of `init()`: loading from a clean store must also yield `true`.
+    @MainActor
+    func testLoadSettingsDefaultsPushEnabledToTrue() {
+        UserDefaults.standard.removeObject(forKey: "synapse.settings.pushEnabled")
+        defer { UserDefaults.standard.removeObject(forKey: "synapse.settings.pushEnabled") }
+
+        let vm = SettingsViewModel()
+        vm.pushEnabled = false  // dirty state to ensure loadSettings actually overrides
+        vm.loadSettings()
+        XCTAssertEqual(vm.pushEnabled, true,
+                       "loadSettings from clean store must default pushEnabled to true")
+    }
+
     @MainActor
     func testSettingsLoadRoundTrip() {
         let vm = SettingsViewModel()
