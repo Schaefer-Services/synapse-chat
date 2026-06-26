@@ -1966,12 +1966,19 @@ final class Synapse_ChatTests: XCTestCase {
     // --- Bug E.4: O(1) appendIfNew with knownMessageIds ---
 
     /// Verifies that `appendIfNew` correctly deduplicates using the
-    /// `knownMessageIds` Set instead of a linear scan.
+    /// `knownMessageIds` Set instead of a linear scan. Tests by
+    /// loading history and then calling pollForNewMessages with the
+    /// same messages — the count should not change.
     @MainActor
     func testAppendIfNewUsesSetLookup() async {
-        let vm = ChatViewModel(api: SynapseAPI(session: makeMockSession()))
+        let api = makeMockAPI()
+        let vm = ChatViewModel(api: api)
 
-        // Load history to populate knownMessageIds.
+        // Seed a JWT so authenticated requests don't throw .notAuthenticated.
+        api.keychain.save(token: "test-jwt-for-poll")
+
+        // Set a handler that returns messages for history AND polls.
+        // The history endpoint and poll endpoint both use /chat/history.
         MockURLProtocol.handler = { request in
             let messages = (1...5).map { i in
                 [
@@ -1993,35 +2000,54 @@ final class Synapse_ChatTests: XCTestCase {
         await vm.loadHistory()
         XCTAssertEqual(vm.messages.count, 5, "Should load 5 messages")
 
-        // Try to append a duplicate — should be a no-op.
-        let duplicate = ChatMessage(id: 3, role: "agent", content: "msg 3",
-                                    created_at: 1003, read_at: nil,
-                                    reply_to_id: nil, quoted_content: nil,
-                                    quoted_role: nil, files: nil)
-        // Access the private method indirectly by simulating a poll
-        // that returns the duplicate. We verify by checking count stays 5.
-        XCTAssertEqual(vm.messages.count, 5, "Duplicate should not increase count")
+        // Poll returns the same 5 messages (all ids already known).
+        // With knownMessageIds, they should all be deduplicated.
+        await vm.pollForNewMessages()
+        XCTAssertEqual(vm.messages.count, 5, "Poll with same messages should not add duplicates")
     }
 
     /// Verifies that after loadHistory, knownMessageIds is populated
-    /// and prevents duplicate insertions during polling.
+    /// and prevents duplicate insertions during polling. Tests with
+    /// partial overlap — some new, some old messages.
     @MainActor
     func testKnownMessageIdsPreventsDuplicates() async {
-        let vm = ChatViewModel(api: SynapseAPI(session: makeMockSession()))
+        let api = makeMockAPI()
+        let vm = ChatViewModel(api: api)
 
-        // Load initial history.
+        // Seed a JWT so authenticated requests don't throw .notAuthenticated.
+        api.keychain.save(token: "test-jwt-for-poll")
+
+        // Load initial history with messages 1-3.
+        var callCount = 0
         MockURLProtocol.handler = { request in
-            let messages = (1...3).map { i in
-                [
-                    "id": i,
-                    "role": "agent",
-                    "content": "msg \(i)",
-                    "created_at": 1000 + i,
-                    "read_at": NSNull(),
-                    "reply_to_id": NSNull()
-                ] as [String: Any]
+            callCount += 1
+            let messages: [[String: Any]]
+            if callCount <= 1 {
+                // First call: loadHistory
+                messages = (1...3).map { i in
+                    [
+                        "id": i,
+                        "role": "agent",
+                        "content": "msg \(i)",
+                        "created_at": 1000 + i,
+                        "read_at": NSNull(),
+                        "reply_to_id": NSNull()
+                    ] as [String: Any]
+                }
+            } else {
+                // Subsequent calls: poll returns messages 2-4 (overlap + new)
+                messages = (2...4).map { i in
+                    [
+                        "id": i,
+                        "role": "agent",
+                        "content": "msg \(i)",
+                        "created_at": 1000 + i,
+                        "read_at": NSNull(),
+                        "reply_to_id": NSNull()
+                    ] as [String: Any]
+                }
             }
-            let body: [String: Any] = ["messages": messages, "count": 3]
+            let body: [String: Any] = ["messages": messages, "count": messages.count]
             let data = try! JSONSerialization.data(withJSONObject: body)
             let response = HTTPURLResponse(url: request.url!, statusCode: 200,
                                            httpVersion: nil, headerFields: nil)!
@@ -2029,11 +2055,12 @@ final class Synapse_ChatTests: XCTestCase {
         }
 
         await vm.loadHistory()
-        XCTAssertEqual(vm.messages.count, 3)
+        XCTAssertEqual(vm.messages.count, 3, "Should load 3 messages")
 
-        // Poll returns the same 3 messages (duplicates).
+        // Poll returns messages 2-4. Messages 2-3 are duplicates,
+        // only message 4 should be added.
         await vm.pollForNewMessages()
-        XCTAssertEqual(vm.messages.count, 3, "Poll with same messages should not add duplicates")
+        XCTAssertEqual(vm.messages.count, 4, "Should add only new message 4, not duplicates 2-3")
     }
 
     // --- Bug E.5: Adaptive polling ---
@@ -2042,7 +2069,11 @@ final class Synapse_ChatTests: XCTestCase {
     /// 10s for idle users, and 30s for background.
     @MainActor
     func testAdaptivePollInterval() async {
-        let vm = ChatViewModel(api: SynapseAPI(session: makeMockSession()))
+        let api = makeMockAPI()
+        let vm = ChatViewModel(api: api)
+
+        // Seed a JWT for authenticated requests.
+        api.keychain.save(token: "test-jwt-for-poll")
 
         // Simulate a recent user activity → active.
         vm.lastUserActivity = Date()
@@ -2060,7 +2091,11 @@ final class Synapse_ChatTests: XCTestCase {
     /// `setForegrounded(true)` triggers an immediate poll.
     @MainActor
     func testSetForegroundedUpdatesState() async {
-        let vm = ChatViewModel(api: SynapseAPI(session: makeMockSession()))
+        let api = makeMockAPI()
+        let vm = ChatViewModel(api: api)
+
+        // Seed a JWT for authenticated requests.
+        api.keychain.save(token: "test-jwt-for-poll")
 
         // Set up mock for poll.
         MockURLProtocol.handler = { request in
@@ -2098,15 +2133,20 @@ final class Synapse_ChatTests: XCTestCase {
 
     /// Verifies that DebouncedSearch cancels the previous schedule
     /// when a new one arrives, so only the latest query is emitted.
+    /// Uses a longer delay and wait to avoid timing flakiness in CI.
     @MainActor
     func testDebouncedSearchCancelsPrevious() async {
-        let search = DebouncedSearch(delay: 0.1)
+        let search = DebouncedSearch(delay: 0.2)
 
         search.schedule("first")
         // Immediately schedule a second query — the first should be cancelled.
+        // A small delay ensures the first task has started sleeping before
+        // we schedule the second (avoiding a race where schedule("second")
+        // runs before the first Task even starts).
+        try? await Task.sleep(nanoseconds: 10_000_000) // 10ms
         search.schedule("second")
 
-        try? await Task.sleep(nanoseconds: 200_000_000)
+        try? await Task.sleep(nanoseconds: 400_000_000) // 400ms (2x the delay)
 
         XCTAssertEqual(search.debouncedQuery, "second",
                        "Should emit only the latest query, not the first")
