@@ -9,13 +9,46 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 
 ## [Unreleased]
 
+### Fixed
+- **`ChatViewModel.pollForNewMessages` no longer suppressed during initial load.**
+  Previously a `guard !isLoading else { return }` caused the post-send poll
+  triggered by `sendMessage` to be silently dropped whenever `loadHistory`
+  was still running (e.g. on app launch). The optimistic message was never
+  reconciled with server state. Replaced the guard with a separate
+  `isPolling` flag that only prevents overlapping polls when the previous
+  tick is still in flight.
+- **`ChatViewModel.deinit` no longer touches `@MainActor`-isolated state.**
+  The previous `deinit { pollTimer?.invalidate() }` accessed a
+  MainActor-isolated `Timer` property from a nonisolated `deinit`, which is
+  a Swift 6 strict-concurrency violation and a potential data race. The
+  polling infrastructure is now a structured `Task` whose handle is stored
+  in a `nonisolated(unsafe)` property; `deinit` calls `Task.cancel()` which
+  is itself nonisolated and thread-safe.
+
 ### Changed
+- **`ChatViewModel` polling switched from `Timer` to structured `Task`.**
+  The old `Timer` + `RunLoop.main.add` + fire-and-forget `Task` pattern was
+  not cancellable and could spawn overlapping poll ticks under slow
+  networks. Replaced with a single structured `Task` that loops on
+  `Task.sleep(nanoseconds:)` and exits cleanly on cancellation (via
+  `CancellationError`) or when `self` is released (via `[weak self]`).
 - `ChatMessage.hasQuote` renamed to `ChatMessage.hasQuotedContent` to make the
   semantics explicit: the property is `true` only when both `reply_to_id` is
   set AND `quoted_content` is non-empty. A reply whose parent was deleted
   (still has `reply_to_id` but empty `quoted_content`) is intentionally NOT
   treated as a quoted message — the UI renders no empty banner in that case.
   All call sites (production + tests) updated.
+
+### Added (Tests)
+- `testPollForNewMessagesWorksDuringInitialLoad` — regression test for
+  Bug 1.1: verifies that `pollForNewMessages` fetches and appends new
+  messages even when `isLoading == true`.
+- `testPollForNewMessagesPreventsOverlap` — verifies the `isPolling` guard
+  is correctly released between polls so sequential (non-overlapping) polls
+  each hit the network.
+- `testStartStopPollingIdempotent` — structural smoke test for the new
+  Task-based polling loop: double-`start` and double-`stop` must not
+  crash, hang, or spawn duplicate tasks.
 
 ## [1.0.0] — 2026-06-25
 

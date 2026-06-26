@@ -34,7 +34,18 @@ final class ChatViewModel: ObservableObject {
     // MARK: - Private
 
     private let api: SynapseAPI
-    private var pollTimer: Timer?
+    /// Holds the polling task handle. Mutation is MainActor-only (via
+    /// `startPolling` / `stopPolling`). Reads from `nonisolated deinit`
+    /// are safe because by the time `deinit` runs, no other reference to
+    /// `self` exists, so no concurrent mutation can occur. `Task<Void, Never>`
+    /// is `Sendable`, so passing the handle to `.cancel()` from any actor
+    /// is safe.
+    nonisolated(unsafe) private var pollTask: Task<Void, Never>?
+    /// True while a poll tick is in flight. Prevents overlapping polls
+    /// when the network is slow (a single poll can take longer than the
+    /// 3 s interval). Replaces the previous `!isLoading` guard which
+    /// also suppressed legitimate polls during initial history load.
+    private var isPolling = false
     private var lastSeenMessageId: Int = 0
 
     /// Interval in seconds between poll calls (spec: alle 3 Sekunden).
@@ -49,8 +60,12 @@ final class ChatViewModel: ObservableObject {
         self.api = api
     }
 
-    deinit {
-        pollTimer?.invalidate()
+    /// Stops the poll loop before deallocation. Marked `nonisolated` so
+    /// Swift 6 strict concurrency accepts the read of `pollTask` (which
+    /// is annotated `nonisolated(unsafe)` above; see comment there for
+    /// the safety argument).
+    nonisolated deinit {
+        pollTask?.cancel()
     }
 
     // MARK: - History
@@ -156,31 +171,52 @@ final class ChatViewModel: ObservableObject {
     // MARK: - Polling
 
     /// Starts a 3-second poll loop that fetches new messages and
-    /// refreshes the agent status. Uses a `Timer` scheduled on the
-    /// main run loop so it cooperates with SwiftUI's lifecycle.
+    /// refreshes the agent status. Implemented as a structured
+    /// `Task` that loops with `Task.sleep` so it is cancellable and
+    /// cooperates with SwiftUI's lifecycle. Calling `startPolling`
+    /// while a loop is already running is a no-op.
     func startPolling() {
-        guard pollTimer == nil else { return }
-        let timer = Timer(timeInterval: pollInterval, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
-            Task { @MainActor in
+        guard pollTask == nil else { return }
+        pollTask = Task { @MainActor [weak self] in
+            // Loop until the task is cancelled or `self` is released.
+            // Each iteration sleeps for `pollInterval`, then polls.
+            // Cancellation is observed via `Task.isCancelled` and the
+            // throwing variant of `Task.sleep`.
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(self?.pollInterval ?? 3.0) * 1_000_000_000)
+                } catch {
+                    // Sleep throws CancellationError on cancel — exit loop.
+                    return
+                }
+                guard let self = self else { return }
                 await self.pollForNewMessages()
             }
         }
-        RunLoop.main.add(timer, forMode: .common)
-        pollTimer = timer
     }
 
-    /// Stops the poll loop and releases the timer.
+    /// Stops the poll loop and releases the task handle. Safe to call
+    /// when no loop is running.
     func stopPolling() {
-        pollTimer?.invalidate()
-        pollTimer = nil
+        pollTask?.cancel()
+        pollTask = nil
     }
 
     /// Single poll tick. Fetches messages newer than `lastSeenMessageId`,
     /// refreshes unread count and agent status. Errors are silent so
     /// transient network blips don't bother the user.
+    ///
+    /// The `isPolling` guard prevents overlapping polls when the network
+    /// is slow: if a previous tick is still in flight (e.g. the API call
+    /// takes longer than the 3 s interval), subsequent ticks are skipped
+    /// until it finishes. This replaces the previous `!isLoading` guard,
+    /// which incorrectly suppressed legitimate polls during the initial
+    /// history load (e.g. when `sendMessage` triggered a post-send poll
+    /// while `loadHistory` was still running).
     func pollForNewMessages() async {
-        guard !isLoading else { return }
+        guard !isPolling else { return }
+        isPolling = true
+        defer { isPolling = false }
         do {
             let sinceId = lastSeenMessageId
             let newMessages = try await api.getChatHistory(sinceId: sinceId, limit: 50)
