@@ -28,12 +28,14 @@ import UIKit
 import AppKit
 #endif
 
-/// `URL` retroactively conforms to `Identifiable` so it can drive
-/// `.sheet(item:)` in SwiftUI. The identity is the absolute string,
-/// which is unique per distinct URL. This conformance is app-scoped
-/// (internal) and therefore cannot conflict with other modules.
-extension URL: Identifiable {
-    var id: String { absoluteString }
+/// Lightweight wrapper that pairs a local file URL with a unique
+/// identifier, so it can drive SwiftUI's `.sheet(item:)` without
+/// retroactively conforming the stdlib `URL` type to `Identifiable`
+/// (which would require `@retroactive` + `public` and risks future
+/// conflicts if Foundation ever adds its own `Identifiable` conformance).
+struct PreviewItem: Identifiable {
+    let id = UUID()
+    let url: URL
 }
 
 /// Presents a local file URL using the platform's native preview.

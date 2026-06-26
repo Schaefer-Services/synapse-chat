@@ -23,7 +23,7 @@ struct ChatView: View {
     @State private var pendingFiles: [URL] = []
     @State private var isShowingSettings = false
     @State private var downloadingFile: ChatFile?
-    @State private var previewFileURL: URL?
+    @State private var previewItem: PreviewItem?
     @FocusState private var inputIsFocused: Bool
 
     var body: some View {
@@ -97,10 +97,10 @@ struct ChatView: View {
         }
         // File preview sheet (QuickLook on iOS / open-in-default-app on
         // macOS). Presented after `openFile` finishes downloading.
-        .sheet(item: $previewFileURL) { url in
-            FilePreviewView(fileURL: url, isPresented: Binding(
-                get: { previewFileURL != nil },
-                set: { if !$0 { previewFileURL = nil } }
+        .sheet(item: $previewItem) { item in
+            FilePreviewView(fileURL: item.url, isPresented: Binding(
+                get: { previewItem != nil },
+                set: { if !$0 { previewItem = nil } }
             ))
         }
     }
@@ -435,7 +435,7 @@ struct ChatView: View {
         Task {
             do {
                 let localURL = try await downloadManager.downloadAndCache(file)
-                previewFileURL = localURL
+                previewItem = PreviewItem(url: localURL)
             } catch {
                 viewModel.error = "Could not open \(file.filename): \(error.localizedDescription)"
             }

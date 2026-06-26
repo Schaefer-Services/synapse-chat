@@ -20,7 +20,7 @@
 import Foundation
 
 @MainActor
-final class FileDownloadManager {
+final class FileDownloadManager: ObservableObject {
 
     private let api: SynapseAPI
 
