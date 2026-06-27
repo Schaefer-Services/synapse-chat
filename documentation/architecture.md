@@ -125,3 +125,66 @@ Anzeige). Der Apple-TV-Target ist der kleinste gemeinsame Nenner und
 unterstützt nur Chat-Anzeige ohne Push (tvOS erlaubt keine APNs-Push-
 Notifications an Dritt-Apps). Für Build-Variants pro Plattform sorgt
 die `xcconfig`-basierte Konfiguration in Xcode.
+
+
+## State Management
+
+Der UI-State wird konsequent über `@Published`-Properties in den ViewModels
+gehalten, die von SwiftUI beim Verändern automatisch beobachtet werden. Das
+`ChatViewModel` veröffentlicht beispielsweise die Nachrichten-Liste
+(`@Published private(set) var messages: [ChatMessage] = []`), den
+Eingabe-Text, den Online-Status und Loading-Indikatoren. Veränderungen
+erfolgen ausschließlich auf dem `@MainActor`, weil SwiftUI Views nicht aus
+Hintergrund-Threads mutiert werden dürfen. Netzwerk-Aufrufe starten in
+`Task { }`-Blöcken, deren Resultate nach Abschluss via `await MainActor.run
+{ ... }` oder implizit (weil das ViewModel ohnehin `@MainActor` ist) in die
+`@Published`-Properties fließen.
+
+Persistenter State (Login-Token, Mind Key, Theme, Sprache,
+Push-Toggles) liegt nicht im ViewModel, sondern in `KeychainHelper` bzw.
+`UserDefaults`. `AuthManager` lädt beim App-Start das JWT aus dem Keychain
+und veröffentlicht über `@Published var isLoggedIn: Bool` den aktuellen
+Login-Status, sodass `ContentView` automatisch zwischen Login-Screen und
+Chat switcht. `SettingsViewModel` spiegelt `UserDefaults`-Werte in
+`@Published`-Properties, damit Toggle-Änderungen sofort in der UI sichtbar
+werden, und persistiert sie parallel über `UserDefaults.set`. Dieses Pattern
+vermeidet Race-Conditions zwischen UI und Storage, weil stets die
+`@Published`-Property als Single Source of Truth dient.
+
+## Fehlerbehandlung
+
+Netzwerkfehler werden im `SynapseAPI`-Service in das `SynapseAPIError`-Enum
+übersetzt, das Differenzierung nach HTTP-Statuscode erlaubt: `.notAuthenticated`
+(401 ohne Token), `.invalidCredentials` (401 bei Login), `.emailExists` (409
+bei Registrierung), `.notFound` (404), `.rateLimited` (429 mit
+`Retry-After`-Auswertung), `.server` (5xx) und `.network` (URLSession-Fehler
+ohne HTTP-Response). Jeder Fall implementiert `LocalizedError` und liefert
+eine menschenlesbare Beschreibung, die direkt in SwiftUI-Alerts angezeigt
+werden kann. Im `ChatViewModel` werden Fehler in `@Published var errorMessage:
+String?` geschrieben, was einen Alert triggert, der nach Bestätigung
+zurückgesetzt wird.
+
+Der `LoginRateLimiter` implementiert client-seitigen Brute-Force-Schutz mit
+exponentiellem Backoff: nach drei fehlgeschlagenen Logins innerhalb von 60
+Sekunden wird der Login-Button für 5 Sekunden gesperrt, bei jedem weiteren
+Fehlversuch verdoppelt sich die Sperrzeit bis maximal 60 Sekunden. Dies
+schützt den Server vor Password-Spraying und die User:in vor Account-Lockout
+auf Serverseite. Die Sperrzeiten werden in `UserDefaults` persistiert, sodass
+ein App-Neustart den Limiter nicht zurücksetzt. Für UI-Tests wird der Limiter
+über das Launch-Argument `-UITestDisableRateLimiter` deaktiviert, damit
+Mock-Logins sofort durchlaufen.
+
+## Test-Strategie
+
+Die Testsuite ist dreigeteilt: (1) Unit-Tests unter `Synapse ChatTests/`
+testen ViewModels und Services isoliert, indem `SynapseAPI` über
+`UITestMockURLProtocol` durch vordefinierte JSON-Fixtures ersetzt wird;
+(2) UI-Tests unter `Synapse ChatUITests/` durchlaufen komplette Use-Cases wie
+Login → Nachricht senden → Reply → Dateianhang → Logout und nutzen dasselbe
+Mock-Protocol; (3) `LaunchTests` starten die App frisch und prüfen, dass der
+Login-Screen korrekt erscheint. Coverage-Ziele liegen bei mindestens 80 %
+für `Services/` und `ViewModels/`; UI-Test-Coverage fokussiert auf die
+kritischen Flows. Neue Features sollen mit begleitenden Unit-Tests
+ausgeliefert werden, Bugfixes mit mindestens einem Regression-Test, der den
+Fehler vor dem Fix reproduziert. Die CI-Pipeline bricht ab, wenn Tests
+fehl schlagen oder `xcodebuild` mit einem Exit-Code ungleich 0 zurückkehrt.

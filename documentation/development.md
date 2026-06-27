@@ -136,3 +136,57 @@ Schema `<Rolle><Name>.swift` (z. B. `LoginView.swift`,
 erleichtert. Imports werden alphabetisch sortiert und aufgeteilt in
 erst Framework-Imports (Foundation, SwiftUI, Combine) und danach
 projektinterne Imports.
+
+
+## Debugging
+
+Für die Fehlersuche hat sich folgende Vorgehensweise bewährt: (1) im
+`ChatViewModel` einen Breakpoint auf die `errorMessage`-Property setzen, um
+unerwartete Fehler-States direkt zu sehen; (2) in `SynapseAPI` die
+`printRequest`-Option aktivieren, die jeden Request-URL und -Body auf der
+Konsole ausgibt – das geht über eine `#if DEBUG`-Bedingung, die nur in
+Debug-Builds aktiv ist; (3) für Netzwerkfehler den `UITestMockURLProtocol`
+mit `defaultSession` überschreiben und gezielt fehlerhafte Responses
+zurückliefern, um Error-Handling-Pfade zu testen; (4) Push-Benachrichtigungen
+mit dem Befehl `xcrun simctl push booted de.schaefer-services.Synapse-Chat
+payload.json` lokal testen, ohne auf einen echten APNs-Server angewiesen zu
+sein.
+
+SwiftUI-Layout-Probleme lassen sich über `XCargs` in Xcode aktivieren:
+`-com.apple.CoreData.ConcurrencyDebug 1` zeigt Threading-Fehler in
+CoreData-Stacks an, `CA_DEBUG=response_logging 1` protokolliert
+CoreAnimation-Rendering-Pfade. Für Memory-Leak-Suche empfiehlt sich das
+Instruments-Tool „Leaks" mit dem Template „SwiftUI Leaks", das nach jedem
+View-Wechsel auf unerwartete Retain-Zyklen prüft. Bei Concurrency-Warnungen
+unter Swift 6 sollte die erste Aktion immer sein, den betroffenen Service
+auf `Sendable` zu setzen und `nonisolated` zu annotieren; wenn das nicht
+reicht, ist häufig der eigentliche Fehler im ViewModel, das eine
+`@Published`-Property aus einem Hintergrund-Thread mutieren will – Lösung:
+`await MainActor.run { ... }` um die Mutation wickeln.
+
+## Code-Stil
+
+SwiftUI-Views sollen rein deklarativ sein und keine Business-Logik
+enthalten; Calculationen gehören ins ViewModel, View-Helper wie
+`PlatformColors` und `DebouncedSearch` dürfen verwendet werden, weil sie
+rein präsentativ sind. Naming folgt den Apple-Swift-Konventionen: Typen in
+`PascalCase`, Properties und Methoden in `camelCase`, Konstanten in
+`camelCase` (nicht `UPPER_SNAKE_CASE`, weil Swift das nicht idiomatisch
+ist). Dateinamen in `Synapse Chat/Views/` enden immer auf `View`
+(`LoginView.swift`, `ChatView.swift`), in `Synapse Chat/ViewModels/` auf
+`ViewModel`, in `Synapse Chat/Models/` auf nichts Spezielles. Imports sollen
+explizit sein (`import SwiftUI`, `import Foundation`) und nicht über
+`@_implementationOnly` laufen, weil das nur für Bibliotheken relevant ist.
+
+Kommentare werden sparsam eingesetzt: vor allem für komplexe
+Business-Logik, Workarounds und TODO-Markierungen (`// TODO(name): ...`),
+die in einem späteren MR adressiert werden. Offensichtlicher Code wird
+nicht kommentiert. Doc-Kommentare (`/// ...`) sind für öffentliche
+Methoden und Properties in `SynapseAPI`, `KeychainHelper` und den ViewModels
+erwartet, weil Xcode sie in der Quick-Help anzeigt. Für Localizable.strings
+gilt: Jeder Key soll sprechend sein (z. B. `chat.send.button.title`) und in
+der englischen Vorlage (`en.lproj/Localizable.strings`) als erstes
+angelegt werden, bevor andere Sprachen folgen. Übersetzungen in neuen
+Sprachen müssen vollständig sein, sonst fällt die App in der betroffenen
+Sprache auf Englisch zurück, was in der CI-Lint-Stage zwar nicht scheitert,
+aber im Review auffallen sollte.

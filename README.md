@@ -363,6 +363,30 @@ synapse-chat/
 └── VERSION                            # 1.0.0
 ```
 
+
+
+## Dokumentation
+
+Die weiterführende Dokumentation liegt im Verzeichnis `documentation/` und
+richtet sich an unterschiedliche Leser:innen: `architecture.md` dokumentiert
+die MVVM-Schichten, das Service-Layer-Design und die Swift-6-Strict-Concurrency-
+Konventionen; `deployment.md` behandelt TestFlight, App-Store-Release,
+Code-Signing über `fastlane match` sowie die Pre-Release-Checkliste;
+`development.md` erklärt das Setup, die Testsuite, die Code-Struktur und den
+Merge-Request-Workflow; `user-guide.md` ist der Endanwender-Leitfaden auf
+Englisch mit Schritt-für-Schritt-Anleitungen zu Chat, Dateianhängen, Reply,
+Push und Multi-Device. Die App-Store-Optimization-Dateien unter
+`documentation/aso/` (Metadaten, Screenshots, Review-Guidelines) sind
+operativ und werden von der CI gepflegt.
+
+| Datei | Inhalt |
+|---|---|
+| `documentation/architecture.md` | MVVM-Schichten, Service-Layer, Swift 6 Concurrency |
+| `documentation/deployment.md` | TestFlight, App Store, Code-Signing, Pre-Release |
+| `documentation/development.md` | Setup, Tests, Code-Struktur, UI-Tests, MR-Workflow |
+| `documentation/user-guide.md` | Endanwender-Leitfaden (EN) |
+| `documentation/aso/` | App Store Optimization (operativ, nicht anfassen) |
+
 ## Lizenz & Kontakt
 
 **Proprietär** – © 2025 Schäfer Services. Alle Rechte vorbehalten.

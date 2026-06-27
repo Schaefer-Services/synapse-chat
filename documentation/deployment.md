@@ -117,3 +117,45 @@ Build-Nummer bleibt aber monoton steigend, sodass App Store Connect den
 Build akzeptiert. Lokal kann jederzeit ein älterer Commit ausgecheckt
 und mit `xcodebuild archive` ein neues `.ipa` gebaut werden, das dann
 manuell via `xcrun altool` oder `fastlane pilot` hochgeladen wird.
+
+
+## Runbook: Häufige Probleme
+
+**Build schlägt mit „Cannot determine Apple ID from Bundle ID" fehl.** Die
+App wurde in App Store Connect noch nicht angelegt. Lösung: ASC öffnen → My
+Apps → + → New App, Bundle ID `de.schaefer-services.Synapse-Chat`, Primary
+Language Deutsch. Danach den CI-Job neu triggern; der Upload läuft dann
+automatisch durch. **Build lehnt ab mit „build number must be higher".** Die
+`CURRENT_PROJECT_VERSION` wurde manuell niedriger gesetzt als der letzte
+CI-Build. Lösung: die Versionsnummer in `project.pbxproj` auf
+`git rev-list --count HEAD + 100` setzen oder ganz entfernen, damit die CI
+sie automatisch setzt. **TestFlight-Build erscheint nicht in ASC.** Prüfen,
+ob der `build:ios`-Job grün durchlief und die `pilot`-Upload-Schritte
+erfolgreich waren; gegebenenfalls `fastlane pilot builds` lokal aufrufen,
+um den Status zu prüfen.
+
+**Push-Benachrichtigungen kommen nicht an.** Möglich sind mehrere Ursachen:
+(1) der APNs-Auth-Key `AuthKey_32W68P84TC.p8` ist abgelaufen oder wurde in
+ASC widerrufen – Lösung: neuen Key erzeugen und in die CI-Variablen
+hochladen; (2) die Push-Toggle in den App-Einstellungen sind deaktiviert –
+Lösung: User:in bitten, Toggle zu aktivieren und App neu zu starten;
+(3) das Gerät ist im „Nicht stören"-Modus – außerhalb des Scopes der App.
+**Code-Signing schlägt mit „no profile for de.schaefer-services.Synapse-Chat
+matching" fehl.** Das `fastlane match`-Repo hat kein Provisioning-Profil für
+die Bundle-ID. Lösung: auf einem Mac mit Apple-Developer-Zugang
+`fastlane match appstore --force --app_identifier de.schaefer-services.Synapse-Chat`
+ausführen und das Ergebnis ins `apple-certificates`-Repo pushen.
+
+## Notfall-Rollback
+
+Ein App-Store-Rollback ist nicht unmittelbar möglich, weil Apple keine
+Versionen aus dem Store entfernt; stattdessen wird eine alte Version als
+neuen Release hochgeladen. Vorgehensweise: (1) Git-Tag des letzten stabilen
+Releases auschecken (`git checkout v1.0.0`), (2) in `project.pbxproj` die
+`CURRENT_PROJECT_VERSION` auf den aktuellen CI-Stand + 1 setzen, damit ASC
+den Upload akzeptiert, (3) Release-Notes mit „Hotfix Release – Reverts bug
+introduced in vX.Y.Z" kennzeichnen, (4) taggen, pushen und Review einreichen.
+Für TestFlight genügt ein Re-Tag des alten Standes mit neuer Build-Nummer.
+Schneller als ein Rollback ist in vielen Fällen ein Hotfix-Branch vom
+aktuellen `main`: Branch erstellen, Fix committen, MR stellen, nach Merge
+läuft die CI automatisch durch und lädt einen neuen TestFlight-Build hoch.
