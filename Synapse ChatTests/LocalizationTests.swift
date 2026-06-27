@@ -73,7 +73,7 @@ final class LocalizationTests: XCTestCase {
         let projectRoot = self.projectRootURL
         let relative = "Synapse Chat/Resources/\(language).lproj/Localizable.strings"
         let url = projectRoot.appendingPathComponent(relative)
-        return FileManager.default.fileExists(atURL: url) ? url : nil
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
     /// Walks up from the test bundle's location until it finds a directory
@@ -319,11 +319,10 @@ final class LocalizationTests: XCTestCase {
             XCTFail("Resources directory not found at \(resourcesURL.path)")
             return
         }
-        let onDiskLanguages: Set<String> = try FileManager.default
+        let onDiskLanguages: Set<String> = Set(try FileManager.default
             .contentsOfDirectory(atPath: resourcesURL.path)
             .filter { $0.hasSuffix(".lproj") }
-            .map { String($0.dropLast(".lproj".count)) }
-            .sorted()
+            .map { String($0.dropLast(".lproj".count)) })
         let catalogLanguages = Set(Self.supportedLanguages)
         XCTAssertEqual(onDiskLanguages, catalogLanguages,
                        "On-disk .lproj directories must match LocalizationTests.supportedLanguages")
