@@ -42,7 +42,7 @@ struct ChatView: View {
                     } label: {
                         Image(systemName: "gearshape")
                     }
-                    .accessibilityLabel("Settings")
+                    .accessibilityLabel(NSLocalizedString("chat.accessibility.settings", comment: ""))
                     .accessibilityIdentifier("chat.settings")
                 }
                 ToolbarItem(placement: .principal) {
@@ -58,7 +58,7 @@ struct ChatView: View {
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
-                    .accessibilityLabel("Refresh chat")
+                    .accessibilityLabel(NSLocalizedString("chat.refresh", comment: ""))
                     .disabled(viewModel.isLoading)
                 }
             }
@@ -100,11 +100,11 @@ struct ChatView: View {
                 await viewModel.loadHistory()
             }
         }
-        .alert("Error", isPresented: Binding(
+        .alert(LocalizedStringKey("common.error"), isPresented: Binding(
             get: { viewModel.error != nil },
             set: { if !$0 { viewModel.error = nil } }
         ), actions: {
-            Button("OK", role: .cancel) { }
+            Button(LocalizedStringKey("common.ok"), role: .cancel) { }
         }, message: {
             Text(viewModel.error ?? "")
         })
@@ -132,11 +132,8 @@ struct ChatView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 4) {
-                    Text("Synapse")
+                    Text(LocalizedStringKey("app.name"))
                         .fontWeight(.bold)
-                    Text("Chat")
-                        .fontWeight(.semibold)
-                        .foregroundColor(.secondary)
                 }
                 .font(.subheadline)
                 HStack(spacing: 4) {
@@ -158,7 +155,7 @@ struct ChatView: View {
 
     /// Combined accessibility label for the chat header.
     private var headerAccessibilityLabel: String {
-        var parts: [String] = ["Synapse Chat"]
+        var parts: [String] = [NSLocalizedString("app.name", comment: "")]
         if let status = viewModel.chatStatus {
             parts.append(status.status)  // "online" / "idle" / "offline"
         }
@@ -168,10 +165,12 @@ struct ChatView: View {
 
     private var lastSeenText: String {
         guard let status = viewModel.chatStatus else {
-            return "Last seen: never"
+            return NSLocalizedString("chat.last_seen_never", comment: "")
         }
-        let prefix = "Last seen: "
-        return prefix + (status.text.isEmpty ? "never" : status.text)
+        if status.text.isEmpty {
+            return NSLocalizedString("chat.last_seen_never", comment: "")
+        }
+        return String(format: NSLocalizedString("chat.last_seen_format", comment: ""), status.text)
     }
 
     // MARK: - Messages list
@@ -283,9 +282,9 @@ struct ChatView: View {
                 .accessibilityHidden(true)
 
             VStack(spacing: 6) {
-                Text("Start a conversation")
+                Text(LocalizedStringKey("chat.start_conversation"))
                     .font(.title2.bold())
-                Text("Ask me anything, or try one of these prompts to get started:")
+                Text(LocalizedStringKey("chat.empty_prompts_hint"))
                     .font(.callout)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -314,8 +313,8 @@ struct ChatView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Example prompt: \(prompt)")
-                    .accessibilityHint("Fills the input field with this prompt")
+                    .accessibilityLabel(String(format: NSLocalizedString("chat.accessibility.example_prompt_format", comment: ""), prompt))
+                    .accessibilityHint(NSLocalizedString("chat.accessibility.example_prompt_hint", comment: ""))
                 }
             }
             .padding(.horizontal, 24)
@@ -327,9 +326,9 @@ struct ChatView: View {
     /// Example prompts shown in the empty state. Tapping a chip fills
     /// the input field but doesn't auto-send, so the user can edit.
     private let examplePrompts: [String] = [
-        "What can you do?",
-        "Summarize my latest memories",
-        "Help me write a meeting summary"
+        NSLocalizedString("chat.prompt.1", comment: ""),
+        NSLocalizedString("chat.prompt.2", comment: ""),
+        NSLocalizedString("chat.prompt.3", comment: "")
     ]
 
     private var sendingIndicator: some View {
@@ -372,7 +371,7 @@ struct ChatView: View {
                         .font(.title3)
                         .foregroundColor(.secondary)
                 }
-                .accessibilityLabel("Cancel reply")
+                .accessibilityLabel(NSLocalizedString("chat.accessibility.cancel_reply", comment: ""))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -400,12 +399,12 @@ struct ChatView: View {
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Attach file")
-                .accessibilityHint("Attach a file to your message")
-                .accessibilityValue(viewModel.isSending ? "Disabled, sending in progress" : "")
+                .accessibilityLabel(NSLocalizedString("chat.attach", comment: ""))
+                .accessibilityHint(NSLocalizedString("chat.accessibility.attach_hint", comment: ""))
+                .accessibilityValue(viewModel.isSending ? NSLocalizedString("chat.accessibility.attach_disabled", comment: "") : "")
                 .disabled(viewModel.isSending)
 
-                TextField("Message the AI…", text: $draftText)
+                TextField(LocalizedStringKey("chat.placeholder"), text: $draftText)
                     .font(.body)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
@@ -443,9 +442,9 @@ struct ChatView: View {
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Send message")
-                .accessibilityHint("Sends your message to the AI")
-                .accessibilityValue(canSend ? "" : "Disabled, enter text first")
+                .accessibilityLabel(NSLocalizedString("chat.send", comment: ""))
+                .accessibilityHint(NSLocalizedString("chat.accessibility.send_hint", comment: ""))
+                .accessibilityValue(canSend ? "" : NSLocalizedString("chat.accessibility.send_disabled", comment: ""))
                 .accessibilityIdentifier("chat.send")
                 .disabled(!canSend)
             }
@@ -492,7 +491,7 @@ struct ChatView: View {
                                 .foregroundColor(.secondary)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Remove \(url.lastPathComponent)")
+                        .accessibilityLabel(String(format: NSLocalizedString("chat.accessibility.remove_file_format", comment: ""), url.lastPathComponent))
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -546,7 +545,7 @@ private struct FileDownloadOverlay: View {
             VStack(spacing: 14) {
                 ProgressView()
                     .controlSize(.large)
-                Text("Opening \(filename)…")
+                Text(String(format: NSLocalizedString("chat.opening_file_format", comment: ""), filename))
                     .font(.callout)
                     .foregroundColor(.white)
                     .lineLimit(1)
@@ -556,7 +555,7 @@ private struct FileDownloadOverlay: View {
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Downloading \(filename)")
+        .accessibilityLabel(String(format: NSLocalizedString("chat.accessibility.downloading_file_format", comment: ""), filename))
     }
 }
 
@@ -579,7 +578,7 @@ private struct TypingDotsView: View {
                 }
             }
             .padding(.leading, 12)
-            .accessibilityLabel("AI is thinking")
+            .accessibilityLabel(NSLocalizedString("chat.accessibility.ai_thinking", comment: ""))
         } else {
             HStack(spacing: 4) {
                 ForEach(0..<3, id: \.self) { i in
@@ -597,7 +596,7 @@ private struct TypingDotsView: View {
             }
             .padding(.leading, 12)
             .onAppear { phase = 1 }
-            .accessibilityLabel("AI is thinking")
+            .accessibilityLabel(NSLocalizedString("chat.accessibility.ai_thinking", comment: ""))
         }
     }
 

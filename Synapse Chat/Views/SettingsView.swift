@@ -52,8 +52,8 @@ struct SettingsView: View {
 
                 // MARK: - Mind Key (Bug B.5 — Power-User feature)
                 Section(
-                    header: Text("Mind Key"),
-                    footer: Text("The Mind Key unlocks memory browsing, search, and verification. Create a new Mind or find the key in your Synapse server settings.")
+                    header: Text(LocalizedStringKey("settings.mind_key")),
+                    footer: Text(LocalizedStringKey("settings.mind_key_footer"))
                 ) {
                     // B2.1: Link to Mind Management
                     NavigationLink {
@@ -62,15 +62,15 @@ struct SettingsView: View {
                     } label: {
                         HStack {
                             Image(systemName: "brain")
-                            Text("Manage Minds")
+                            Text(LocalizedStringKey("settings.manage_minds"))
                         }
                     }
-                    .accessibilityHint("Create, list, and delete Minds")
+                    .accessibilityHint(NSLocalizedString("settings.accessibility.manage_minds_hint", comment: ""))
                     if hasMindKey {
                         HStack {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.green)
-                            Text("Mind Key configured")
+                            Text(LocalizedStringKey("settings.mind_key_configured"))
                                 .font(.callout)
                             Spacer()
                         }
@@ -79,15 +79,15 @@ struct SettingsView: View {
                             hasMindKey = false
                             mindKeyInput = ""
                         } label: {
-                            Text("Clear Mind Key")
+                            Text(LocalizedStringKey("settings.clear_mind_key"))
                         }
                     } else {
-                        SecureField("Enter Mind Key", text: $mindKeyInput)
+                        SecureField(LocalizedStringKey("settings.enter_mind_key"), text: $mindKeyInput)
                             .autocapitalization(.none)
                             .disableAutocorrection(true)
-                            .accessibilityLabel("Mind Key")
-                            .accessibilityHint("Your Synapse server API key for memory access")
-                        Button("Save Mind Key") {
+                            .accessibilityLabel(NSLocalizedString("settings.mind_key", comment: ""))
+                            .accessibilityHint(NSLocalizedString("settings.accessibility.mind_key_hint", comment: ""))
+                        Button(LocalizedStringKey("settings.save_mind_key")) {
                             let trimmed = mindKeyInput.trimmingCharacters(in: .whitespaces)
                             guard !trimmed.isEmpty else { return }
                             api.setMindKey(trimmed)
@@ -103,7 +103,7 @@ struct SettingsView: View {
                     } label: {
                         HStack {
                             Image(systemName: "brain")
-                            Text("Browse Memories")
+                            Text(LocalizedStringKey("settings.browse_memories"))
                         }
                     }
                     .disabled(!hasMindKey)
@@ -111,7 +111,7 @@ struct SettingsView: View {
 
                 // MARK: - Appearance
                 Section(header: Text("settings.theme")) {
-                    Picker("Theme", selection: $settings.theme) {
+                    Picker(LocalizedStringKey("settings.theme_picker"), selection: $settings.theme) {
                         ForEach(ThemeMode.allCases, id: \.self) { mode in
                             Text(mode.displayName).tag(mode)
                         }
@@ -122,7 +122,7 @@ struct SettingsView: View {
 
                 // MARK: - Language
                 Section(header: Text("settings.language")) {
-                    Picker("Language", selection: $settings.language) {
+                    Picker(LocalizedStringKey("settings.language_picker"), selection: $settings.language) {
                         ForEach(LanguageCatalog.all) { lang in
                             HStack {
                                 Text(lang.nativeName)
@@ -141,7 +141,7 @@ struct SettingsView: View {
                     header: Text("settings.notifications"),
                     footer: Text("settings.push_desc")
                 ) {
-                    Toggle("Enable Push Notifications", isOn: $settings.pushEnabled)
+                    Toggle(LocalizedStringKey("settings.enable_push"), isOn: $settings.pushEnabled)
                         .accessibilityIdentifier("settings.push")
                 }
 
@@ -164,7 +164,7 @@ struct SettingsView: View {
                                     .font(.caption)
                             }
                         }
-                        .accessibilityHint("Opens the Synapse website in your browser")
+                        .accessibilityHint(NSLocalizedString("settings.accessibility.website_hint", comment: ""))
                     }
                 }
 
@@ -183,7 +183,7 @@ struct SettingsView: View {
                     .disabled(!auth.isAuthenticated)
                 }
             }
-            .navigationTitle("Settings")
+            .navigationTitle(LocalizedStringKey("settings.title"))
         }
         #if os(iOS)
         .navigationViewStyle(.stack)

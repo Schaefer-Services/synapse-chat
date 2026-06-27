@@ -49,10 +49,10 @@ struct StatusLEDView: View {
 
     private var accessibilityText: String {
         switch state {
-        case .online:  return "Agent online"
-        case .idle:    return "Agent idle"
-        case .offline: return "Agent offline"
-        case .unknown: return "Agent status unknown"
+        case .online:  return NSLocalizedString("status.agent_online", comment: "")
+        case .idle:    return NSLocalizedString("status.agent_idle", comment: "")
+        case .offline: return NSLocalizedString("status.agent_offline", comment: "")
+        case .unknown: return NSLocalizedString("status.agent_unknown", comment: "")
         }
     }
 

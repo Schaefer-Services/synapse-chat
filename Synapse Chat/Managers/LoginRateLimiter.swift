@@ -78,13 +78,14 @@ final class LoginRateLimiter {
         guard remaining > 0 else { return nil }
         let record = loadRecord(for: email)
         let attempts = record?.failedAttempts ?? 0
+        let duration = formatDuration(remaining)
         if attempts >= 8 {
-            return "Too many failed attempts. Please wait \(formatDuration(remaining)) before retrying."
+            return String(format: NSLocalizedString("login.rate_limited.many_attempts", comment: ""), duration)
         }
         if attempts >= 5 {
-            return "Multiple failed attempts. Please wait \(formatDuration(remaining)) before retrying."
+            return String(format: NSLocalizedString("login.rate_limited.multiple_attempts", comment: ""), duration)
         }
-        return "Please wait \(formatDuration(remaining)) before retrying."
+        return String(format: NSLocalizedString("login.rate_limited.wait", comment: ""), duration)
     }
 
     // MARK: - Cooldown schedule

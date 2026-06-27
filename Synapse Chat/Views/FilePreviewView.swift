@@ -53,9 +53,9 @@ struct FilePreviewView: View {
         VStack {
             Image(systemName: "doc")
                 .font(.largeTitle)
-            Text("Preview not available on this platform.")
+            Text(LocalizedStringKey("filepreview.not_available"))
                 .foregroundColor(.secondary)
-            Button("Close") { isPresented = false }
+            Button(LocalizedStringKey("common.close")) { isPresented = false }
         }
         .padding()
         #endif
@@ -126,13 +126,13 @@ private struct FilePreviewMacView: View {
             Image(systemName: "doc.text.magnifyingglass")
                 .font(.system(size: 48))
                 .foregroundColor(.accentColor)
-            Text("Opening \(fileURL.lastPathComponent)…")
+            Text(String(format: NSLocalizedString("filepreview.opening_format", comment: ""), fileURL.lastPathComponent))
                 .font(.headline)
-            Text("The file has been opened in your default application.")
+            Text(LocalizedStringKey("filepreview.opened_default"))
                 .font(.callout)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
-            Button("Close") { isPresented = false }
+            Button(LocalizedStringKey("common.close")) { isPresented = false }
                 .buttonStyle(.borderedProminent)
         }
         .padding(40)

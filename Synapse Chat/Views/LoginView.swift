@@ -68,7 +68,7 @@ struct LoginView: View {
 
                 // Form
                 VStack(spacing: 12) {
-                    TextField("Email", text: $email)
+                    TextField(LocalizedStringKey("login.email"), text: $email)
                         .textContentType(.emailAddress)
                         #if os(iOS)
                         .keyboardType(.emailAddress)
@@ -79,15 +79,15 @@ struct LoginView: View {
                         .focused($focusedField, equals: .email)
                         .submitLabel(.next)
                         .onSubmit { focusedField = .password }
-                        .accessibilityLabel("Email address")
-                        .accessibilityHint("Enter your Synapse account email")
+                        .accessibilityLabel(NSLocalizedString("login.accessibility.email", comment: ""))
+                        .accessibilityHint(NSLocalizedString("login.accessibility.email_hint", comment: ""))
                         .accessibilityIdentifier("login.email")
                         .onChange(of: email) { _ in
                             // Clear local error as soon as the user edits.
                             if localError != nil { localError = nil }
                         }
 
-                    SecureField("Password", text: $password)
+                    SecureField(LocalizedStringKey("login.password"), text: $password)
                         .textContentType(.password)
                         .textFieldStyle(.roundedBorder)
                         .focused($focusedField, equals: .password)
@@ -95,8 +95,8 @@ struct LoginView: View {
                         .onSubmit {
                             Task { await submit() }
                         }
-                        .accessibilityLabel("Password")
-                        .accessibilityHint("Enter your Synapse account password")
+                        .accessibilityLabel(NSLocalizedString("login.accessibility.password", comment: ""))
+                        .accessibilityHint(NSLocalizedString("login.accessibility.password_hint", comment: ""))
                         .accessibilityIdentifier("login.password")
 
                     Button {
@@ -108,7 +108,7 @@ struct LoginView: View {
                                     .controlSize(.small)
                                     .foregroundColor(.white)
                             }
-                            Text(isSubmitting ? "Signing in…" : "Sign In")
+                            Text(isSubmitting ? NSLocalizedString("login.signing_in", comment: "") : NSLocalizedString("login.button", comment: ""))
                                 .frame(maxWidth: .infinity)
                         }
                         .padding(.vertical, 6)
@@ -136,7 +136,7 @@ struct LoginView: View {
                         // Bug C.5: Mark as accessibility element so VoiceOver
                         // announces the error immediately when it appears.
                         .accessibilityElement(children: .combine)
-                        .accessibilityLabel("Error: \(error)")
+                        .accessibilityLabel(String(format: NSLocalizedString("common.accessibility.error_prefix", comment: ""), error))
                         .accessibilityAddTraits(.isStaticText)
                         .accessibilityIdentifier("login.error")
                     }
@@ -156,7 +156,7 @@ struct LoginView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 4)
                         .accessibilityElement(children: .combine)
-                        .accessibilityLabel("Rate limited: \(rateMsg)")
+                        .accessibilityLabel(String(format: NSLocalizedString("common.accessibility.rate_limited_prefix", comment: ""), rateMsg))
                         .accessibilityAddTraits(.isStaticText)
                         .accessibilityIdentifier("login.ratelimit")
                     }
@@ -172,16 +172,16 @@ struct LoginView: View {
                         isShowingRegister = true
                     } label: {
                         HStack(spacing: 4) {
-                            Text("Don't have an account?")
+                            Text(LocalizedStringKey("login.no_account"))
                                 .foregroundColor(.secondary)
-                            Text("Sign up")
+                            Text(LocalizedStringKey("login.sign_up"))
                                 .fontWeight(.semibold)
                                 .foregroundColor(.accentColor)
                         }
                         .font(.footnote)
                     }
                     .accessibilityIdentifier("login.signup")
-                    .accessibilityHint("Create a new Synapse account")
+                    .accessibilityHint(NSLocalizedString("login.accessibility.signup_hint", comment: ""))
 
                     // Link to the Synapse website
                     if let url = URL(string: "https://synapse.schaefer.zone") {
@@ -193,7 +193,7 @@ struct LoginView: View {
                             .font(.footnote)
                             .foregroundColor(.secondary)
                         }
-                        .accessibilityHint("Opens the Synapse website in your browser")
+                        .accessibilityHint(NSLocalizedString("login.accessibility.website_hint", comment: ""))
                     }
                 }
                 .padding(.bottom, 16)
@@ -206,7 +206,7 @@ struct LoginView: View {
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
-                Button("Done") {
+                Button(LocalizedStringKey("common.done")) {
                     focusedField = nil
                 }
             }
@@ -267,22 +267,22 @@ struct LoginView: View {
         // making a network call. The error message is shown inline.
         let trimmedEmail = email.trimmingCharacters(in: .whitespaces)
         guard !trimmedEmail.isEmpty else {
-            localError = "Please enter your email address."
+            localError = NSLocalizedString("login.error.empty_email", comment: "")
             return
         }
         guard !password.isEmpty else {
-            localError = "Please enter your password."
+            localError = NSLocalizedString("login.error.empty_password", comment: "")
             return
         }
         guard Self.isValidEmail(trimmedEmail) else {
-            localError = "Please enter a valid email address."
+            localError = NSLocalizedString("login.error.invalid_email", comment: "")
             return
         }
 
         // Bug D.2: Client-side rate limiting — check before network call.
         guard rateLimiter.canAttempt(email: trimmedEmail) else {
             rateLimitMessage = rateLimiter.cooldownMessage(for: trimmedEmail)
-                ?? "Too many failed attempts. Please wait before retrying."
+                ?? NSLocalizedString("login.rate_limited", comment: "")
             return
         }
         rateLimitMessage = nil

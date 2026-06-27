@@ -92,17 +92,17 @@ nonisolated enum SynapseAPIError: LocalizedError, Equatable, Sendable {
 
     var errorDescription: String? {
         switch self {
-        case .notAuthenticated:    return "Not signed in. Please log in again."
-        case .invalidCredentials:  return "Invalid email or password."
-        case .emailExists:         return "An account with this email already exists."
-        case .unauthorized:        return "Session expired. Please log in again."
-        case .notFound:            return "Resource not found."
-        case .rateLimited:         return "Too many requests. Please try again in a moment."
-        case .fileTooLarge:        return "File too large (max \(SynapseAPI.maxAttachmentMB) MB)."
-        case .invalidResponse:     return "Invalid response from server."
-        case .httpError(let code): return "Server error (HTTP \(code))."
-        case .network(let msg):    return "Network error: \(msg)"
-        case .decoding(let msg):   return "Failed to parse server response: \(msg)"
+        case .notAuthenticated:    return NSLocalizedString("api.error.not_authenticated", comment: "")
+        case .invalidCredentials:  return NSLocalizedString("api.error.invalid_credentials", comment: "")
+        case .emailExists:         return NSLocalizedString("api.error.email_exists", comment: "")
+        case .unauthorized:        return NSLocalizedString("api.error.unauthorized", comment: "")
+        case .notFound:            return NSLocalizedString("api.error.not_found", comment: "")
+        case .rateLimited:         return NSLocalizedString("api.error.rate_limited", comment: "")
+        case .fileTooLarge:        return String(format: NSLocalizedString("api.error.file_too_large", comment: ""), SynapseAPI.maxAttachmentMB)
+        case .invalidResponse:     return NSLocalizedString("api.error.invalid_response", comment: "")
+        case .httpError(let code): return String(format: NSLocalizedString("api.error.http_error", comment: ""), code)
+        case .network(let msg):    return String(format: NSLocalizedString("api.error.network", comment: ""), msg)
+        case .decoding(let msg):   return String(format: NSLocalizedString("api.error.decoding", comment: ""), msg)
         }
     }
 
@@ -448,10 +448,8 @@ final class SynapseAPI: Sendable {
     /// app's primary auth is JWT, so this method will throw
     /// `.unauthorized` unless a Mind Key has been configured out-of-band.
     nonisolated func getMemoryStats() async throws -> MemoryStats {
-        let req = try makeRequest(path: "/memory/stats", method: "GET", authenticated: true)
-        // The backend returns `{ ...stats, _meta: {...} }`. We decode only
-        // the stats fields and ignore `_meta` via the implicit
-        // "extra keys are ignored" behavior of Codable.
+        let path = memoryPath("/memory/stats")
+        let req = try makeMemoryRequest(path: path, method: "GET")
         return try await perform(req)
     }
 
@@ -503,10 +501,21 @@ final class SynapseAPI: Sendable {
 
     /// GET /memory — list all memories, optionally filtered by category.
     /// Returns a paginated list. Requires a Mind Key.
+    ///
+    /// IMPORTANT: Memory endpoints use Mind Key auth, NOT JWT auth.
+    /// The Synapse backend's `requireMindOrUser()` extracts the Bearer
+    /// token from the Authorization header and tries it as BOTH a Mind
+    /// Key and a JWT. If we send the JWT here, and the JWT is expired,
+    /// the backend returns 401 — even though a valid Mind Key exists
+    /// in the `?key=` query param (which is ignored when an
+    /// Authorization header is present).
+    ///
+    /// Fix: send the Mind Key as the Bearer token for memory endpoints.
+    /// The backend will try it as a Mind Key first and succeed.
     nonisolated func listMemories(limit: Int = 50, offset: Int = 0) async throws -> [MemoryEntry] {
         let query = "limit=\(limit)&offset=\(offset)"
         let path = memoryPath("/memory", extraQuery: query)
-        let req = try makeRequest(path: path, method: "GET", authenticated: true)
+        let req = try makeMemoryRequest(path: path, method: "GET")
         let resp: MemoryListResponse = try await perform(req)
         return resp.memories
     }
@@ -516,7 +525,7 @@ final class SynapseAPI: Sendable {
     nonisolated func searchMemories(query: String) async throws -> [MemoryEntry] {
         let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
         let path = memoryPath("/memory/search", extraQuery: "q=\(encoded)")
-        let req = try makeRequest(path: path, method: "GET", authenticated: true)
+        let req = try makeMemoryRequest(path: path, method: "GET")
         let resp: MemoryListResponse = try await perform(req)
         return resp.memories
     }
@@ -650,6 +659,35 @@ final class SynapseAPI: Sendable {
             }
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+        return req
+    }
+
+    /// Builds a URLRequest for memory endpoints that require a Mind Key.
+    ///
+    /// Unlike `makeRequest(authenticated: true)` which sends the JWT,
+    /// this method sends the **Mind Key** as the Bearer token. This is
+    /// critical because the Synapse backend's `requireMindOrUser()`
+    /// extracts the Bearer token from the Authorization header and tries
+    /// it as both a Mind Key and a JWT. If we sent the JWT here, an
+    /// expired JWT would cause a 401 — even though a valid Mind Key
+    /// exists in the `?key=` query param (which is ignored when an
+    /// Authorization header is present).
+    ///
+    /// By sending the Mind Key as Bearer, the backend authenticates via
+    /// Mind Key directly, independent of JWT expiry.
+    ///
+    /// - Throws: `SynapseAPIError.notAuthenticated` if no Mind Key is
+    ///   configured.
+    nonisolated private func makeMemoryRequest(
+        path: String,
+        method: String,
+        contentType: String? = nil
+    ) throws -> URLRequest {
+        var req = try makeRequest(path: path, method: method, authenticated: false, contentType: contentType)
+        guard let mk = mindKey, !mk.isEmpty else {
+            throw SynapseAPIError.notAuthenticated
+        }
+        req.setValue("Bearer \(mk)", forHTTPHeaderField: "Authorization")
         return req
     }
 

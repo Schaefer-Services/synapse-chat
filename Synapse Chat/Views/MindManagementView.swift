@@ -48,7 +48,7 @@ struct MindManagementView: View {
                     mindList
                 }
             }
-            .navigationTitle("Minds")
+            .navigationTitle(LocalizedStringKey("mindmanagement.title"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -60,7 +60,7 @@ struct MindManagementView: View {
                         Image(systemName: "plus")
                     }
                     .disabled(isLoading)
-                    .accessibilityLabel("Create new Mind")
+                    .accessibilityLabel(NSLocalizedString("mindmanagement.accessibility.create_new", comment: ""))
                 }
                 ToolbarItem(placement: .navigation) {
                     Button {
@@ -69,7 +69,7 @@ struct MindManagementView: View {
                         Image(systemName: "arrow.clockwise")
                     }
                     .disabled(isLoading)
-                    .accessibilityLabel("Refresh Minds")
+                    .accessibilityLabel(NSLocalizedString("mindmanagement.accessibility.refresh", comment: ""))
                 }
             }
             .refreshable {
@@ -78,11 +78,11 @@ struct MindManagementView: View {
             .task {
                 await loadMinds()
             }
-            .alert("Error", isPresented: Binding(
+            .alert(LocalizedStringKey("common.error"), isPresented: Binding(
                 get: { error != nil },
                 set: { if !$0 { error = nil } }
             ), actions: {
-                Button("OK", role: .cancel) { }
+                Button(LocalizedStringKey("common.ok"), role: .cancel) { }
             }, message: {
                 Text(error ?? "")
             })
@@ -92,16 +92,16 @@ struct MindManagementView: View {
                     minds.sort(by: { (($0.created_at ?? 0) > ($1.created_at ?? 0)) })
                 }
             }
-            .alert("Delete Mind?", isPresented: $showingDeleteConfirm) {
-                Button("Cancel", role: .cancel) { }
-                Button("Delete", role: .destructive) {
+            .alert(LocalizedStringKey("mindmanagement.delete_title"), isPresented: $showingDeleteConfirm) {
+                Button(LocalizedStringKey("common.cancel"), role: .cancel) { }
+                Button(LocalizedStringKey("common.delete"), role: .destructive) {
                     if let mind = mindToDelete {
                         Task { await deleteMind(mind) }
                     }
                 }
             } message: {
                 if let mind = mindToDelete {
-                    Text("Delete \"\(mind.name)\"? This permanently removes the Mind and ALL its memories. This cannot be undone.")
+                    Text(String(format: NSLocalizedString("mindmanagement.delete_confirm", comment: ""), mind.name))
                 }
             }
         }
@@ -116,7 +116,7 @@ struct MindManagementView: View {
         VStack(spacing: 12) {
             ProgressView()
                 .controlSize(.large)
-            Text("Loading Minds…")
+            Text(LocalizedStringKey("mindmanagement.loading"))
                 .font(.callout)
                 .foregroundColor(.secondary)
         }
@@ -128,14 +128,14 @@ struct MindManagementView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 40))
                 .foregroundColor(.red)
-            Text("Could not load Minds")
+            Text(LocalizedStringKey("mindmanagement.error_title"))
                 .font(.headline)
             Text(message)
                 .font(.callout)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
-            Button("Retry") {
+            Button(LocalizedStringKey("common.retry")) {
                 Task { await loadMinds() }
             }
             .buttonStyle(.borderedProminent)
@@ -155,9 +155,9 @@ struct MindManagementView: View {
                     )
                 )
                 .accessibilityHidden(true)
-            Text("No Minds yet")
+            Text(LocalizedStringKey("mindmanagement.empty.title"))
                 .font(.headline)
-            Text("A Mind is an AI brain that stores memories. Create one to start using the Memory Browser.")
+            Text(LocalizedStringKey("mindmanagement.empty.description"))
                 .font(.callout)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -167,7 +167,7 @@ struct MindManagementView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "plus")
-                    Text("Create your first Mind")
+                    Text(LocalizedStringKey("mindmanagement.empty.create_button"))
                 }
             }
             .buttonStyle(.borderedProminent)
@@ -295,11 +295,11 @@ private struct MindRowView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "calendar")
                         .font(.caption2)
-                    Text("Created \(created.formatted(date: .abbreviated, time: .shortened))")
+                    Text(String(format: NSLocalizedString("mindmanagement.created_format", comment: ""), created.formatted(date: .abbreviated, time: .shortened)))
                         .font(.caption2)
                 }
                 .foregroundColor(.secondary)
-                .accessibilityLabel("Created on \(created.formatted(date: .abbreviated, time: .shortened))")
+                .accessibilityLabel(String(format: NSLocalizedString("mindmanagement.accessibility.created_on_format", comment: ""), created.formatted(date: .abbreviated, time: .shortened)))
             }
 
             // Action buttons
@@ -308,7 +308,7 @@ private struct MindRowView: View {
                     Button {
                         onSetKey()
                     } label: {
-                        Label(isCopied ? "Set as active ✓" : "Use this Mind", systemImage: "checkmark.circle")
+                        Label(LocalizedStringKey(isCopied ? "mindmanagement.set_active" : "mindmanagement.use_mind"), systemImage: "checkmark.circle")
                             .font(.caption)
                     }
                     .buttonStyle(.bordered)
@@ -317,13 +317,13 @@ private struct MindRowView: View {
                     Button {
                         onCopyKey()
                     } label: {
-                        Label("Copy Key", systemImage: "doc.on.doc")
+                        Label(LocalizedStringKey("mindmanagement.copy_key"), systemImage: "doc.on.doc")
                             .font(.caption)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 } else {
-                    Text("Key not available — set manually in Settings")
+                    Text(LocalizedStringKey("mindmanagement.key_not_available"))
                         .font(.caption2)
                         .foregroundColor(.secondary)
                         .italic()
@@ -338,7 +338,7 @@ private struct MindRowView: View {
                         .font(.caption)
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel("Delete Mind \(mind.name)")
+                .accessibilityLabel(String(format: NSLocalizedString("mindmanagement.accessibility.delete_format", comment: ""), mind.name))
             }
         }
         .padding(.vertical, 4)
@@ -347,15 +347,11 @@ private struct MindRowView: View {
     }
 
     private var mindRowAccessibilityLabel: String {
-        var parts: [String] = ["Mind: \(mind.name)"]
+        var parts: [String] = [String(format: NSLocalizedString("mindmanagement.accessibility.mind_label_format", comment: ""), mind.name)]
         if let desc = mind.description, !desc.isEmpty {
-            parts.append("Description: \(desc)")
+            parts.append(String(format: NSLocalizedString("mindmanagement.accessibility.description_label_format", comment: ""), desc))
         }
-        if mind.hasMindKey {
-            parts.append("Mind Key available")
-        } else {
-            parts.append("Mind Key not available")
-        }
+        parts.append(NSLocalizedString(mind.hasMindKey ? "mindmanagement.accessibility.key_available" : "mindmanagement.accessibility.key_not_available", comment: ""))
         return parts.joined(separator: ", ")
     }
 }
@@ -378,22 +374,22 @@ private struct CreateMindView: View {
     var body: some View {
         NavigationView {
             Form {
-                Section(header: Text("Mind Details")) {
-                    TextField("Name (required)", text: $name)
-                        .accessibilityLabel("Mind name")
-                        .accessibilityHint("A name for your new AI brain")
+                Section(header: Text(LocalizedStringKey("mindmanagement.create.section_details"))) {
+                    TextField(LocalizedStringKey("mindmanagement.create.name_placeholder"), text: $name)
+                        .accessibilityLabel(NSLocalizedString("mindmanagement.create.accessibility.name", comment: ""))
+                        .accessibilityHint(NSLocalizedString("mindmanagement.create.accessibility.name_hint", comment: ""))
 
                     // Note: TextField with axis: .vertical is iOS 16+.
                     // The app targets iOS 15+, so we use a standard
                     // single-line TextField for the description instead.
-                    TextField("Description (optional)", text: $description)
-                        .accessibilityLabel("Mind description")
-                        .accessibilityHint("Optional description of what this Mind is for")
+                    TextField(LocalizedStringKey("mindmanagement.create.description_placeholder"), text: $description)
+                        .accessibilityLabel(NSLocalizedString("mindmanagement.create.accessibility.description", comment: ""))
+                        .accessibilityHint(NSLocalizedString("mindmanagement.create.accessibility.description_hint", comment: ""))
                 }
 
                 if let mind = createdMind {
-                    Section(header: Text("Mind Key")) {
-                        Text("Your Mind Key has been created. Copy it now — you won't be able to see it again after closing this screen.")
+                    Section(header: Text(LocalizedStringKey("mindmanagement.create.section_key"))) {
+                        Text(LocalizedStringKey("mindmanagement.create.key_created_desc"))
                             .font(.callout)
                             .foregroundColor(.secondary)
 
@@ -416,7 +412,7 @@ private struct CreateMindView: View {
                                 NSPasteboard.general.setString(key, forType: .string)
                                 #endif
                             } label: {
-                                Label("Copy to Clipboard", systemImage: "doc.on.doc")
+                                Label(LocalizedStringKey("mindmanagement.create.copy_clipboard"), systemImage: "doc.on.doc")
                             }
                             .buttonStyle(.borderedProminent)
 
@@ -424,7 +420,7 @@ private struct CreateMindView: View {
                                 api.setMindKey(key)
                                 dismiss()
                             } label: {
-                                Label("Use this Mind & Close", systemImage: "checkmark.circle.fill")
+                                Label(LocalizedStringKey("mindmanagement.create.use_and_close"), systemImage: "checkmark.circle.fill")
                             }
                             .buttonStyle(.bordered)
                         }
@@ -439,13 +435,13 @@ private struct CreateMindView: View {
                     }
                 }
             }
-            .navigationTitle("Create Mind")
+            .navigationTitle(LocalizedStringKey("mindmanagement.create.title"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .navigation) {
-                    Button("Cancel") {
+                    Button(LocalizedStringKey("common.cancel")) {
                         dismiss()
                     }
                 }
@@ -457,7 +453,7 @@ private struct CreateMindView: View {
                             ProgressView()
                                 .controlSize(.small)
                         } else {
-                            Text("Create")
+                            Text(LocalizedStringKey("mindmanagement.create.title"))
                         }
                     }
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || isCreating || createdMind != nil)

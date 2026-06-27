@@ -111,10 +111,10 @@ final class PushManager: NSObject, ObservableObject {
     private func registerNotificationCategory() {
         let replyAction = UNTextInputNotificationAction(
             identifier: PushNotificationConfig.replyActionIdentifier,
-            title: "Reply",
+            title: NSLocalizedString("chat.reply", comment: ""),
             options: [.foreground],
-            textInputButtonTitle: "Send",
-            textInputPlaceholder: "Type a reply…"
+            textInputButtonTitle: NSLocalizedString("chat.send", comment: ""),
+            textInputPlaceholder: NSLocalizedString("push.reply_placeholder", comment: "")
         )
 
         let category = UNNotificationCategory(
@@ -235,8 +235,8 @@ final class PushManager: NSObject, ObservableObject {
             // Show a local error notification so the user knows the
             // reply didn't go through.
             await showLocalNotification(
-                title: "Reply failed",
-                body: "Could not send your reply. Open the app to retry.",
+                title: NSLocalizedString("push.reply_failed_title", comment: ""),
+                body: NSLocalizedString("push.reply_failed_body", comment: ""),
                 categoryId: nil
             )
         }

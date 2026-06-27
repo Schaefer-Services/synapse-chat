@@ -99,7 +99,7 @@ struct MessageBubbleView: View {
                                 .font(.caption)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Reply to this message")
+                        .accessibilityLabel(NSLocalizedString("message.reply_hint", comment: ""))
                     }
                 }
                 .font(.caption)
@@ -124,7 +124,7 @@ struct MessageBubbleView: View {
         // `.contains` so it remains separately actionable.
         .accessibilityElement(children: .contain)
         .accessibilityLabel(bubbleAccessibilityLabel)
-        .accessibilityHint("Long press to reply to this message")
+        .accessibilityHint(NSLocalizedString("message.long_press_hint", comment: ""))
     }
 
     // MARK: - Bubble styling
@@ -152,14 +152,17 @@ struct MessageBubbleView: View {
     /// Reads: "From <sender>, <content>, <timestamp>[, <N> attachments]".
     private var bubbleAccessibilityLabel: String {
         var parts: [String] = []
-        parts.append(isHuman ? "From you" : "From AI")
+        parts.append(NSLocalizedString(isHuman ? "message.from_you" : "message.from_ai", comment: ""))
         if !message.content.isEmpty {
             parts.append(message.content)
         }
         parts.append(timestamp)
         if let files = message.files, !files.isEmpty {
-            let noun = files.count == 1 ? "1 attachment" : "\(files.count) attachments"
-            parts.append(noun)
+            if files.count == 1 {
+                parts.append(NSLocalizedString("message.one_attachment", comment: ""))
+            } else {
+                parts.append(String(format: NSLocalizedString("message.attachments_format", comment: ""), files.count))
+            }
         }
         return parts.joined(separator: ", ")
     }
@@ -229,7 +232,7 @@ struct MessageBubbleView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Open file \(file.filename)")
+                .accessibilityLabel(String(format: NSLocalizedString("message.accessibility.open_file_format", comment: ""), file.filename))
             }
         }
     }

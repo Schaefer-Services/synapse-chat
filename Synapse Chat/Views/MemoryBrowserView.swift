@@ -53,10 +53,10 @@ struct MemoryBrowserView: View {
                     memoryList
                 }
             }
-            .navigationTitle("Memories")
+            .navigationTitle(LocalizedStringKey("memorybrowser.title"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: "Search memories…")
+            .searchable(text: $searchText, prompt: LocalizedStringKey("memorybrowser.search_prompt"))
             #endif
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -93,11 +93,11 @@ struct MemoryBrowserView: View {
                     }
                 }
             }
-            .alert("Error", isPresented: Binding(
+            .alert(LocalizedStringKey("common.error"), isPresented: Binding(
                 get: { error != nil },
                 set: { if !$0 { error = nil } }
             ), actions: {
-                Button("OK", role: .cancel) { }
+                Button(LocalizedStringKey("common.ok"), role: .cancel) { }
             }, message: {
                 Text(error ?? "")
             })
@@ -114,9 +114,9 @@ struct MemoryBrowserView: View {
             Image(systemName: "key.slash")
                 .font(.system(size: 48))
                 .foregroundColor(.secondary)
-            Text("No Mind Key configured")
+            Text(LocalizedStringKey("memorybrowser.no_mind_key.title"))
                 .font(.headline)
-            Text("The memory browser requires a Mind Key. You can configure one in Settings → Mind Key.")
+            Text(LocalizedStringKey("memorybrowser.no_mind_key.description"))
                 .font(.callout)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -129,7 +129,7 @@ struct MemoryBrowserView: View {
         VStack(spacing: 12) {
             ProgressView()
                 .controlSize(.large)
-            Text("Loading memories…")
+            Text(LocalizedStringKey("memorybrowser.loading"))
                 .font(.callout)
                 .foregroundColor(.secondary)
         }
@@ -141,14 +141,14 @@ struct MemoryBrowserView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 40))
                 .foregroundColor(.red)
-            Text("Could not load memories")
+            Text(LocalizedStringKey("memorybrowser.error_title"))
                 .font(.headline)
             Text(message)
                 .font(.callout)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
-            Button("Retry") {
+            Button(LocalizedStringKey("common.retry")) {
                 Task { await loadMemories() }
             }
             .buttonStyle(.borderedProminent)
@@ -161,9 +161,9 @@ struct MemoryBrowserView: View {
             Image(systemName: "brain")
                 .font(.system(size: 48))
                 .foregroundColor(.secondary)
-            Text("No memories yet")
+            Text(LocalizedStringKey("memorybrowser.empty.title"))
                 .font(.headline)
-            Text("Your AI hasn't stored any memories yet. Memories are created automatically as you chat.")
+            Text(LocalizedStringKey("memorybrowser.empty.description"))
                 .font(.callout)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -177,9 +177,9 @@ struct MemoryBrowserView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 48))
                 .foregroundColor(.secondary)
-            Text("No results for \"\(searchText)\"")
+            Text(String(format: NSLocalizedString("memorybrowser.no_results_for", comment: ""), searchText))
                 .font(.headline)
-            Text("Try a different search term.")
+            Text(LocalizedStringKey("memorybrowser.no_results_hint"))
                 .font(.callout)
                 .foregroundColor(.secondary)
         }
@@ -347,23 +347,23 @@ private struct MemoryRowView: View {
         // the full context in one swipe, without navigating sub-elements.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(memoryRowAccessibilityLabel)
-        .accessibilityHint("Double tap to see full details")
+        .accessibilityHint(NSLocalizedString("memorybrowser.accessibility.see_details_hint", comment: ""))
         .accessibilityAddTraits(.isButton)
     }
 
     /// Builds a combined accessibility label for VoiceOver.
     private var memoryRowAccessibilityLabel: String {
-        var parts: [String] = ["Memory"]
+        var parts: [String] = [NSLocalizedString("memorybrowser.accessibility.memory_label", comment: "")]
         // Include a truncated content preview.
         let preview = memory.content.prefix(100)
         parts.append(String(preview))
         if let category = memory.category {
-            parts.append("Category: \(category.capitalized)")
+            parts.append(String(format: NSLocalizedString("memorybrowser.accessibility.category_prefix", comment: ""), category.capitalized))
         }
         if let confidence = memory.confidenceLabel {
-            parts.append("Confidence: \(confidence)")
+            parts.append(String(format: NSLocalizedString("memorybrowser.accessibility.confidence_prefix", comment: ""), confidence))
         }
-        parts.append(memory.isVerified ? "Verified" : "Not verified")
+        parts.append(NSLocalizedString(memory.isVerified ? "memorybrowser.accessibility.verified" : "memorybrowser.accessibility.not_verified", comment: ""))
         return parts.joined(separator: ", ")
     }
 }
@@ -380,7 +380,7 @@ private struct MemoryDetailView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     // Content
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Content")
+                        Text(LocalizedStringKey("memorybrowser.detail.content"))
                             .font(.caption)
                             .fontWeight(.semibold)
                             .foregroundColor(.secondary)
@@ -394,27 +394,27 @@ private struct MemoryDetailView: View {
                     // Metadata
                     VStack(alignment: .leading, spacing: 12) {
                         if let category = memory.category {
-                            detailRow(label: "Category", value: category.capitalized)
+                            detailRow(label: NSLocalizedString("memorybrowser.detail.category", comment: ""), value: category.capitalized)
                         }
                         if let source = memory.source {
-                            detailRow(label: "Source", value: source)
+                            detailRow(label: NSLocalizedString("memorybrowser.detail.source", comment: ""), value: source)
                         }
                         if let confidence = memory.confidenceLabel {
-                            detailRow(label: "Confidence", value: confidence)
+                            detailRow(label: NSLocalizedString("memorybrowser.detail.confidence", comment: ""), value: confidence)
                         }
                         if let date = memory.createdDate {
-                            detailRow(label: "Created", value: date.formatted(date: .abbreviated, time: .shortened))
+                            detailRow(label: NSLocalizedString("memorybrowser.detail.created", comment: ""), value: date.formatted(date: .abbreviated, time: .shortened))
                         }
                         if let date = memory.updatedDate {
-                            detailRow(label: "Updated", value: date.formatted(date: .abbreviated, time: .shortened))
+                            detailRow(label: NSLocalizedString("memorybrowser.detail.updated", comment: ""), value: date.formatted(date: .abbreviated, time: .shortened))
                         }
-                        detailRow(label: "Verified", value: memory.isVerified ? "Yes" : "No")
+                        detailRow(label: NSLocalizedString("memorybrowser.detail.verified", comment: ""), value: NSLocalizedString(memory.isVerified ? "memorybrowser.detail.yes" : "memorybrowser.detail.no", comment: ""))
                     }
 
                     if let tags = memory.tags, !tags.isEmpty {
                         Divider()
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Tags")
+                            Text(LocalizedStringKey("memorybrowser.detail.tags"))
                                 .font(.caption)
                                 .fontWeight(.semibold)
                                 .foregroundColor(.secondary)
@@ -442,7 +442,7 @@ private struct MemoryDetailView: View {
                         HStack {
                             Spacer()
                             Image(systemName: memory.isVerified ? "xmark.seal" : "checkmark.seal.fill")
-                            Text(memory.isVerified ? "Revoke Verification" : "Mark as Verified")
+                            Text(LocalizedStringKey(memory.isVerified ? "memorybrowser.detail.revoke_verification" : "memorybrowser.detail.mark_verified"))
                             Spacer()
                         }
                         .padding(.vertical, 8)
@@ -450,14 +450,14 @@ private struct MemoryDetailView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(memory.isVerified ? .red : .green)
-                    .accessibilityLabel(memory.isVerified ? "Revoke verification" : "Mark as verified")
-                    .accessibilityHint(memory.isVerified
-                        ? "Removes human verification from this memory"
-                        : "Marks this memory as human-verified")
+                    .accessibilityLabel(NSLocalizedString(memory.isVerified ? "memorybrowser.accessibility.revoke_verification" : "memorybrowser.accessibility.mark_verified", comment: ""))
+                    .accessibilityHint(NSLocalizedString(memory.isVerified
+                        ? "memorybrowser.accessibility.revoke_hint"
+                        : "memorybrowser.accessibility.verify_hint", comment: ""))
                 }
                 .padding(20)
             }
-            .navigationTitle("Memory Detail")
+            .navigationTitle(LocalizedStringKey("memorybrowser.detail.title"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif

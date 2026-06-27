@@ -78,7 +78,7 @@ struct RegisterView: View {
 
                 // Form
                 VStack(spacing: 12) {
-                    TextField("Email", text: $email)
+                    TextField(LocalizedStringKey("register.email_placeholder"), text: $email)
                         .textContentType(.emailAddress)
                         #if os(iOS)
                         .keyboardType(.emailAddress)
@@ -89,21 +89,21 @@ struct RegisterView: View {
                         .focused($focusedField, equals: .email)
                         .submitLabel(.next)
                         .onSubmit { focusedField = .password }
-                        .accessibilityLabel("Email address")
-                        .accessibilityHint("Enter your email to create an account")
+                        .accessibilityLabel(NSLocalizedString("register.accessibility.email", comment: ""))
+                        .accessibilityHint(NSLocalizedString("register.accessibility.email_hint", comment: ""))
                         .accessibilityIdentifier("register.email")
                         .onChange(of: email) { _ in
                             if localError != nil { localError = nil }
                         }
 
-                    SecureField("Password", text: $password)
+                    SecureField(LocalizedStringKey("register.password_placeholder"), text: $password)
                         .textContentType(.newPassword)
                         .textFieldStyle(.roundedBorder)
                         .focused($focusedField, equals: .password)
                         .submitLabel(.next)
                         .onSubmit { focusedField = .confirmPassword }
-                        .accessibilityLabel("Password")
-                        .accessibilityHint("Enter a password (minimum 6 characters)")
+                        .accessibilityLabel(NSLocalizedString("register.accessibility.password", comment: ""))
+                        .accessibilityHint(NSLocalizedString("register.accessibility.password_hint", comment: ""))
                         .accessibilityIdentifier("register.password")
 
                     // Password strength indicator
@@ -111,14 +111,14 @@ struct RegisterView: View {
                         passwordStrengthView
                     }
 
-                    SecureField("Confirm Password", text: $confirmPassword)
+                    SecureField(LocalizedStringKey("register.confirm_password"), text: $confirmPassword)
                         .textContentType(.newPassword)
                         .textFieldStyle(.roundedBorder)
                         .focused($focusedField, equals: .confirmPassword)
                         .submitLabel(.next)
                         .onSubmit { focusedField = .displayName }
-                        .accessibilityLabel("Confirm password")
-                        .accessibilityHint("Re-enter your password to confirm")
+                        .accessibilityLabel(NSLocalizedString("register.accessibility.confirm_password", comment: ""))
+                        .accessibilityHint(NSLocalizedString("register.accessibility.confirm_password_hint", comment: ""))
                         .accessibilityIdentifier("register.confirmPassword")
 
                     // Password match indicator
@@ -127,16 +127,16 @@ struct RegisterView: View {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundColor(.red)
                                 .font(.caption)
-                            Text("Passwords don't match")
+                            Text(LocalizedStringKey("register.passwords_dont_match"))
                                 .font(.caption)
                                 .foregroundColor(.red)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityElement(children: .combine)
-                        .accessibilityLabel("Error: passwords do not match")
+                        .accessibilityLabel(NSLocalizedString("register.accessibility.error_passwords_match", comment: ""))
                     }
 
-                    TextField("Display Name (optional)", text: $displayName)
+                    TextField(LocalizedStringKey("register.display_name_optional"), text: $displayName)
                         .textContentType(.name)
                         .textFieldStyle(.roundedBorder)
                         .focused($focusedField, equals: .displayName)
@@ -144,8 +144,8 @@ struct RegisterView: View {
                         .onSubmit {
                             Task { await submit() }
                         }
-                        .accessibilityLabel("Display name")
-                        .accessibilityHint("Optional — the name shown to the AI")
+                        .accessibilityLabel(NSLocalizedString("register.accessibility.display_name", comment: ""))
+                        .accessibilityHint(NSLocalizedString("register.accessibility.display_name_hint", comment: ""))
                         .accessibilityIdentifier("register.displayName")
 
                     Button {
@@ -157,7 +157,7 @@ struct RegisterView: View {
                                     .controlSize(.small)
                                     .foregroundColor(.white)
                             }
-                            Text(isSubmitting ? "Creating account…" : "Sign Up")
+                            Text(isSubmitting ? NSLocalizedString("register.signing_up", comment: "") : NSLocalizedString("register.sign_up_button", comment: ""))
                                 .frame(maxWidth: .infinity)
                         }
                         .padding(.vertical, 6)
@@ -183,7 +183,7 @@ struct RegisterView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 4)
                         .accessibilityElement(children: .combine)
-                        .accessibilityLabel("Error: \(error)")
+                        .accessibilityLabel(String(format: NSLocalizedString("common.accessibility.error_prefix", comment: ""), error))
                         .accessibilityAddTraits(.isStaticText)
                         .accessibilityIdentifier("register.error")
                     }
@@ -203,7 +203,7 @@ struct RegisterView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 4)
                         .accessibilityElement(children: .combine)
-                        .accessibilityLabel("Rate limited: \(rateMsg)")
+                        .accessibilityLabel(String(format: NSLocalizedString("common.accessibility.rate_limited_prefix", comment: ""), rateMsg))
                         .accessibilityAddTraits(.isStaticText)
                         .accessibilityIdentifier("register.ratelimit")
                     }
@@ -219,12 +219,12 @@ struct RegisterView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "chevron.left")
-                            Text("Already have an account? Sign in")
+                            Text(LocalizedStringKey("register.already_have_account"))
                         }
                         .font(.footnote)
                         .foregroundColor(.accentColor)
                     }
-                    .accessibilityHint("Return to the sign-in screen")
+                    .accessibilityHint(NSLocalizedString("register.accessibility.back_hint", comment: ""))
                 }
                 .padding(.bottom, 16)
             }
@@ -236,7 +236,7 @@ struct RegisterView: View {
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
-                Button("Done") {
+                Button(LocalizedStringKey("common.done")) {
                     focusedField = nil
                 }
             }
@@ -275,7 +275,7 @@ struct RegisterView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 4)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Password strength: \(strength.label)")
+        .accessibilityLabel(String(format: NSLocalizedString("register.accessibility.password_strength_prefix", comment: ""), strength.label))
     }
 
     /// Computes a simple password strength rating (0-3 segments).
@@ -286,19 +286,19 @@ struct RegisterView: View {
     ///   - 6+ chars + upper + lower + digit → 3 segments (strong)
     static func passwordStrength(_ password: String) -> (segmentCount: Int, label: String, color: Color) {
         guard password.count >= 6 else {
-            return (0, "too short", .red)
+            return (0, NSLocalizedString("register.password_strength.too_short", comment: ""), .red)
         }
         let hasUpper = password.contains(where: { $0.isUppercase })
         let hasLower = password.contains(where: { $0.isLowercase })
         let hasDigit = password.contains(where: { $0.isNumber })
 
         if hasUpper && hasLower && hasDigit {
-            return (3, "strong", .green)
+            return (3, NSLocalizedString("register.password_strength.strong", comment: ""), .green)
         }
         if hasUpper && hasLower {
-            return (2, "medium", .yellow)
+            return (2, NSLocalizedString("register.password_strength.medium", comment: ""), .yellow)
         }
-        return (1, "weak", .orange)
+        return (1, NSLocalizedString("register.password_strength.weak", comment: ""), .orange)
     }
 
     // MARK: - Helpers
@@ -326,26 +326,26 @@ struct RegisterView: View {
 
         // Local validation
         guard !trimmedEmail.isEmpty else {
-            localError = "Please enter your email address."
+            localError = NSLocalizedString("register.error.empty_email", comment: "")
             return
         }
         guard password.count >= 6 else {
-            localError = "Password must be at least 6 characters."
+            localError = NSLocalizedString("register.error.password_too_short", comment: "")
             return
         }
         guard password == confirmPassword else {
-            localError = "Passwords don't match."
+            localError = NSLocalizedString("register.error.passwords_dont_match", comment: "")
             return
         }
         guard Self.isValidEmail(trimmedEmail) else {
-            localError = "Please enter a valid email address."
+            localError = NSLocalizedString("register.error.invalid_email", comment: "")
             return
         }
 
         // Rate limiting
         guard rateLimiter.canAttempt(email: trimmedEmail) else {
             rateLimitMessage = rateLimiter.cooldownMessage(for: trimmedEmail)
-                ?? "Too many failed attempts. Please wait before retrying."
+                ?? NSLocalizedString("login.rate_limited", comment: "")
             return
         }
         rateLimitMessage = nil

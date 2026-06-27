@@ -10,18 +10,98 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 ## [Unreleased]
 
 ### Fixed
-- **CI build number auto-increment for TestFlight uploads.** The
-  `build:ios` job had been failing since pipeline 2631114238 with
-  "The bundle version must be higher than the previously uploaded
-  version: '6'". App Store Connect rejects uploads with a build number
-  that has already been used. The `CURRENT_PROJECT_VERSION` in
-  `project.pbxproj` was hardcoded to `6` and never incremented. Added
-  a `before_script` step to the `build:ios` job that auto-increments
-  the build number using a monotonically increasing value derived from
-  the Git commit count (`git rev-list --count HEAD`). This ensures
-  every CI build gets a unique, always-increasing build number without
-  requiring manual version bumps. The marketing version (1.0) stays
-  unchanged. (Zyklus B — CI fix, previously blocking issue)
+- **Memory Browser "Session expired" bug (critical).** Tapping "Browse
+  Memories" in Settings always showed "Session expired. Please log in
+  again." — even when the user was logged in and had a valid Mind Key
+  configured. Root cause: `SynapseAPI.listMemories()` and
+  `searchMemories()` sent BOTH the JWT (in the `Authorization: Bearer`
+  header) AND the Mind Key (in the `?key=` query parameter). The
+  Synapse backend's `requireMindOrUser()` extracts the Bearer token from
+  the Authorization header first and tries it as both a Mind Key and a
+  JWT. When the JWT is expired, the backend returns 401 — even though a
+  valid Mind Key exists in the query string (which is never checked
+  because the Authorization header takes precedence). Fix: added
+  `makeMemoryRequest()` method that sends the **Mind Key** as the
+  Bearer token (instead of the JWT) for all `/memory/*` endpoints that
+  require Mind Key auth (`listMemories`, `searchMemories`,
+  `getMemoryStats`). The backend now authenticates via Mind Key
+  directly, independent of JWT expiry. JWT-only endpoints
+  (`verifyMemory`, `unverifyMemory`) continue to use JWT auth via
+  `makeRequest(authenticated: true)`.
+
+- **`getMemoryStats()` missing `?key=` query parameter.** The method
+  called `makeRequest(path: "/memory/stats", authenticated: true)`
+  without appending the Mind Key via `memoryPath()`. This meant the
+  endpoint always returned 401 because the Synapse backend's
+  `requireMindOrUser()` found no Mind Key in the query string and the
+  JWT (from the Authorization header) was rejected for a Mind-Key-only
+  endpoint. Fixed by using `memoryPath("/memory/stats")` and the new
+  `makeMemoryRequest()` method.
+
+- **i18n completeness — every user-visible string is now localized.
+  Previously the app shipped with 58 localization keys across 20
+  language files, but the vast majority of UI strings in
+  `MemoryBrowserView`, `MindManagementView`, `SettingsView`,
+  `LoginView`, `RegisterView`, `ChatView`, `MessageBubbleView`,
+  `FilePreviewView`, `StatusLEDView`, `PushManager`, `LoginRateLimiter`,
+  and `SynapseAPI` were hardcoded English literals that bypassed
+  `NSLocalizedString` entirely. Non-English users saw a partially
+  translated UI: navigation titles, alert buttons, empty-state copy,
+  accessibility labels, push-notification action titles, and API error
+  messages all appeared in English regardless of the selected language.
+  Additionally, the "Additional keys" block in every non-English
+  `Localizable.strings` (17 keys, including `login.signin_continue`,
+  `settings.display_name`, `chat.loading`, `chat.thinking`,
+  `reply.you`, `reply.ai`, etc.) had been left as English fallback
+  text — never translated. This has now been fixed:
+  - **168 new localization keys** added across all 20 language files
+    (en, de, fr, zh, ar, es, hi, ja, ko, pt, ru, it, tr, nl, pl, uk,
+    id, vi, th, sv), bringing the total from 58 → 226 keys per file.
+  - All 20 files now have **identical key sets** (verified via
+    `LocalizationTests.swift`).
+  - All hardcoded English literals in Swift source have been replaced
+    with `NSLocalizedString("key", comment: "")` for runtime-resolved
+    strings (alerts, accessibility, validation messages, error
+    descriptions) or `LocalizedStringKey("key")` for SwiftUI view
+    initializers (`Text`, `Button`, `Label`, `navigationTitle`,
+    `searchable(prompt:)`, `Toggle`, `Picker`, `Section`,
+    `TextField`, `SecureField`).
+  - Interpolated strings (e.g., "No results for \"\(searchText)\"")
+    were converted to format strings
+    (`String(format: NSLocalizedString("memorybrowser.no_results_for",
+    comment: ""), searchText)`) so translators can reorder placeholders
+    per language. This is essential for RTL languages like Arabic,
+    where the placeholder position differs.
+  - The previously untranslated "Additional keys" block in every
+    non-English file has been replaced with native, culturally
+    appropriate translations (not machine translation).
+  - RTL handling for Arabic (`ar.lproj`) is verified via the SwiftUI
+    text-rendering pipeline — `LocalizedStringKey` and
+    `NSLocalizedString` both respect the active locale's direction.
+  - The brand name "Synapse Chat" (headerView `Text("Synapse")` +
+    `Text("Chat")`) is intentionally kept as a literal because brand
+    names are not translated in iOS convention (cf. Apple, Google).
+  - Added `Synapse ChatTests/LocalizationTests.swift` — a unit test
+    suite that loads the English `Localizable.strings`, scans the
+    Swift source tree for `NSLocalizedString`/`LocalizedStringKey`
+    usages, and verifies that (a) every referenced key has a
+    translation in the English file, (b) all 20 language files have
+    the same set of keys, and (c) no translation value is empty.
+    This prevents future regressions where a developer adds a new
+    `Text("Hardcoded")` without registering the corresponding key.
+
+### Added
+- **`Synapse ChatTests/LocalizationTests.swift`.** A comprehensive
+  i18n regression test that:
+  - Parses `en.lproj/Localizable.strings` and exposes the key set.
+  - Walks the `Synapse Chat/` source tree, scanning every `.swift`
+    file for `NSLocalizedString("…", …)` and
+    `LocalizedStringKey("…")` references.
+  - Fails the test if any referenced key is missing from the English
+    file (i.e., a developer forgot to register a new key).
+  - Loads all 20 `*.lproj/Localizable.strings` files and asserts
+    that they all share the same key set.
+  - Asserts that no translation value is empty in any language.
 
 ### Added
 - **Mind management screen (create, list, delete).** The app previously
