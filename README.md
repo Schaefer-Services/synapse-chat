@@ -1,171 +1,155 @@
 # Synapse Chat
 
-> Native iOS / iPadOS / macOS / tvOS client for the [Synapse](https://synapse.schaefer.zone) AI server.
+> Native iOS-, iPadOS-, macOS- und tvOS-Client für den
+> [Synapse](https://synapse.schaefer.zone)-KI-Server.
 
 ![Version](https://img.shields.io/badge/version-1.0.0-4f8cff)
-![Platform](https://img.shields.io/badge/platform-iOS%2015+%20%7C%20macOS%2015+%20%7C%20tvOS%2017+-34d399)
-![License](https://img.shields.io/badge/license-proprietary-orange)
-![Languages](https://img.shields.io/badge/i18n-20%20languages-blue)
+![Plattform](https://img.shields.io/badge/plattform-iOS%2015+%20%7C%20macOS%2015+%20%7C%20tvOS%2017+-34d399)
+![Lizenz](https://img.shields.io/badge/lizenz-propriet%C3%A4r-orange)
+![Sprachen](https://img.shields.io/badge/i18n-20%20Sprachen-blue)
 
-Synapse Chat is a SwiftUI-based multi-platform client for the self-hosted
-Synapse AI server. It gives you a fast, native chat experience with your
-personal AI assistant — adaptive polling for new messages, push notifications
-with inline reply, file attachments, threaded replies, multi-device sync,
-and 20-language localization.
+Synapse Chat ist ein in SwiftUI geschriebener Multi-Plattform-Client für den
+selbstgehosteten Synapse-KI-Server. Die App bietet eine schnelle, native
+Chat-Erfahrung mit dem persönlichen KI-Assistenten und unterstützt adaptives
+Polling für neue Nachrichten, Push-Benachrichtigungen mit Inline-Antwort,
+Dateianhänge, Thread-Antworten, Multi-Device-Sync und Lokalisierung in 20
+Sprachen. Sie ist bewusst schlank gehalten und folgt dem MVVM-Pattern mit
+einer dünnen Service-Schicht für Netzwerk und Persistenz.
 
----
+## Übersicht
 
-## Table of Contents
+Synapse Chat ist der offizielle Apple-Plattform-Client für
+[Synapse](https://synapse.schaefer.zone), einen selbsthostbaren
+KI-Assistenten-Server. Die App verbindet sich über HTTPS mit einer
+Synapse-Instanz, authentifiziert sich per E-Mail und Passwort und
+rendert Konversationen mit einer modernen nativen UI. Alle Daten bleiben auf
+dem eigenen Server, die App selbst speichert nur die für den Login und die
+Push-Benachrichtigungen notwendigen Token im Keychain. Die Codebasis ist für
+iPhone, iPad, Mac und Apple TV aus einem Guss und teilt sich zu über 95 %
+den SwiftUI-Code zwischen den Plattformen.
 
-1. [Overview](#overview)
-2. [Features](#features)
-3. [Requirements](#requirements)
-4. [Architecture](#architecture)
-5. [Getting Started](#getting-started)
-6. [Building](#building)
-7. [Configuration](#configuration)
-8. [API](#api)
-9. [Internationalization](#internationalization)
-10. [Testing](#testing)
-11. [CI/CD](#cicd)
-12. [Deployment](#deployment)
-13. [Project Structure](#project-structure)
-14. [License & Contact](#license--contact)
+Eigenschaften im Überblick:
 
----
-
-## Overview
-
-Synapse Chat is the official Apple-platform client for [Synapse](https://synapse.schaefer.zone),
-a self-hostable AI assistant server. The app connects to a Synapse instance over
-HTTPS, authenticates with email + password, and renders conversations with a
-modern, native UI.
-
-Key properties:
-
-- **Self-hosted by design** — your conversations never leave your server.
-- **Push notifications** — receive instant alerts when your AI replies.
-- **Multi-device** — iPhone, iPad, Mac and Apple TV from a single codebase.
-- **Dark / Light / Automatic** appearance.
-- **20 languages** out of the box.
-
----
+- **Self-Hosted by Design** – Konversationen verlassen niemals den eigenen
+  Server, alle Requests laufen über HTTPS gegen die selbstgewählte
+  Synapse-Instanz.
+- **Push-Benachrichtigungen** – sofortige Alerts via APNs, inklusive
+  Inline-Antwort direkt vom Sperrbildschirm.
+- **Multi-Device** – iPhone, iPad, Mac und Apple TV aus einer Codebasis.
+- **Dark/Light/Automatic** – Appearance folgt dem System oder wird
+  erzwungen.
+- **20 Sprachen** – Out-of-the-Box-Lokalisierung für die wichtigsten
+  Märkte.
 
 ## Features
 
 ### Chat
-- 💬 Adaptive polling for new messages (3s active / 10s idle / 30s background)
-- 📎 File attachments (PDF, images, text, common documents up to 10 MB per file)
-- ↩️ Reply / quote to specific messages (long-press)
-- 🔔 Push notifications via APNs with inline reply from lock screen
-- 🟢 Online presence and "last seen" timestamps
-- 📜 Scrollable message history with pull-to-refresh
-- 👁️ In-app file preview (QuickLook on iOS, default viewer on macOS)
-- 🧠 Memory browser with search and human verification toggle
 
-### Account & Settings
-- 🔐 Secure login with bcrypt-hashed passwords
-- 📝 In-app registration (email + password + optional display name)
-- 🌗 Theme: Automatic / Light / Dark
-- 🌍 Language: 20 built-in localizations
-- 🔔 Per-device push notification toggles
-- 📤 One-tap logout (clears local cache)
+- 💬 Adaptives Polling für neue Nachrichten (3 Sek aktiv, 10 Sek idle,
+  30 Sek im Hintergrund).
+- 📎 Dateianhänge (PDF, Bilder, Text, gängige Dokumente bis 10 MB pro
+  Datei).
+- ↩️ Antworten/Zitate auf konkrete Nachrichten per Long-Press.
+- 🔔 Push-Benachrichtigungen via APNs mit Inline-Reply vom
+  Sperrbildschirm.
+- 🟢 Online-Präsenz und „Zuletzt gesehen"-Zeitstempel.
+- 📜 Scrollbare Nachrichten-Historie mit Pull-to-Refresh.
+- 👁️ In-App-Dateivorschau (QuickLook auf iOS, Standard-Viewer auf macOS).
+- 🧠 Memory-Browser mit Suche und Mensch-Verifikation.
 
-### Platform
+### Konto & Einstellungen
+
+- 🔐 Sicheres Login mit bcrypt-gehashten Passwörtern.
+- 📝 In-App-Registrierung (E-Mail + Passwort + optionaler Anzeigename).
+- 🌗 Theme: Automatic / Light / Dark.
+- 🌍 Sprache: 20 eingebaute Lokalisierungen.
+- 🔔 Per-Device-Push-Benachrichtigungs-Toggles.
+- 📤 One-Tap-Logout (löscht lokalen Cache inkl. Keychain).
+
+### Plattform
+
 - 📱 iPhone (iOS 15+)
 - 📱 iPad (iPadOS 15+)
-- 💻 Mac (macOS 15+ — Apple Silicon & Intel)
+- 💻 Mac (macOS 15+ – Apple Silicon und Intel)
 - 📺 Apple TV (tvOS 17+)
 
----
+## Voraussetzungen
 
-## Requirements
+| Komponente       | Mindestversion                |
+|------------------|-------------------------------|
+| iOS / iPadOS     | 15.0                          |
+| macOS            | 15.0 (Sequoia)                |
+| tvOS             | 17.0                          |
+| Xcode            | 16.0                          |
+| Swift            | 5.9                           |
+| Synapse Server   | 1.0+                          |
 
-| Component         | Minimum Version         |
-|-------------------|-------------------------|
-| iOS / iPadOS      | 15.0                    |
-| macOS             | 15.0 (Sequoia)          |
-| tvOS              | 17.0                    |
-| Xcode             | 16.0                    |
-| Swift             | 5.9                     |
-| Synapse Server    | 1.0+                    |
+Die Apple-TV-Target benötigt aktuell Xcode 16 und das tvOS 17 SDK. Für
+TestFlight- und App-Store-Uploads ist ein kostenpflichtiger Apple-Developer-
+Account erforderlich; ein kostenloser Account reicht für lokale Gerätetests.
 
-> The Apple TV target currently requires Xcode 16 and the tvOS 17 SDK.
+## Architektur
 
----
+Synapse Chat folgt dem **MVVM (Model–View–ViewModel)**-Pattern mit einer
+dünnen Service-Schicht für Netzwerk und Persistenz. Views sind reine
+SwiftUI-Komponenten ohne Business-Logik, ViewModels sind `@MainActor`-
+Observable-Objekte, die UI-State halten, und Services sind `Sendable`-Klassen
+für Networking und Keychain-Zugriff. Modelle sind einfache `Codable`-Structs.
 
-## Architecture
-
-Synapse Chat follows the **MVVM (Model–View–ViewModel)** pattern with a thin
-service layer for networking and persistence.
-
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │                        SwiftUI Views                        │
-│  (LoginView · ChatView · MessageBubble · SettingsView ·     │
-│   MemoryBrowserView · FilePreviewView)                      │
-└──────────────────────────────┬──────────────────────────────┘
-                               │ observes
-┌──────────────────────────────▼──────────────────────────────┐
-│                     ViewModels (@MainActor)                 │
-│        (AuthManager · ChatViewModel · SettingsViewModel)    │
-└──────────────────────────────┬──────────────────────────────┘
-                               │ uses
-┌──────────────────────────────▼──────────────────────────────┐
-│                    Services (Sendable / @MainActor)         │
-│  SynapseAPI · PushManager · FileDownloadManager ·           │
-│  KeychainHelper · LoginRateLimiter · DebouncedSearch        │
-└──────────────────────────────┬──────────────────────────────┘
-                               │ HTTPS
-┌──────────────────────────────▼──────────────────────────────┐
-│                     Synapse Server                          │
-│            (https://synapse.schaefer.zone)                  │
+│  LoginView · ChatView · MessageBubble · SettingsView ·      │
+│   MemoryBrowserView · FilePreviewView                       │
+└──────────────────────┬──────────────────────────────────────┘
+                       │ beobachtet
+┌──────────────────────▼──────────────────────────────────────┐
+│                  ViewModels (@MainActor)                     │
+│       AuthManager · ChatViewModel · SettingsViewModel        │
+└──────────────────────┬──────────────────────────────────────┘
+                       │ verwendet
+┌──────────────────────▼──────────────────────────────────────┐
+│             Services (Sendable / @MainActor)                 │
+│  SynapseAPI · PushManager · FileDownloadManager ·            │
+│  KeychainHelper · LoginRateLimiter · DebouncedSearch         │
+└──────────────────────┬──────────────────────────────────────┘
+                       │ HTTPS
+┌──────────────────────▼──────────────────────────────────────┐
+│                     Synapse Server                           │
+│             (https://synapse.schaefer.zone)                  │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-### Layers
+| Schicht    | Verantwortung                                                |
+|------------|--------------------------------------------------------------|
+| **View**   | Pure SwiftUI-Views, keine Business-Logik.                   |
+| **ViewModel** | `@MainActor`-Observable-Objekte für UI-State.            |
+| **Service** | `Sendable`-Networking & Persistenz (URLSession + Keychain).|
+| **Model**  | Plain `Codable`-Structs (`UserInfo`, `ChatMessage` etc.).   |
 
-| Layer        | Responsibility                                                |
-|--------------|---------------------------------------------------------------|
-| **View**     | Pure SwiftUI views. No business logic.                        |
-| **ViewModel**| `@MainActor` observable objects holding UI state.            |
-| **Service**  | `Sendable` networking & persistence (URLSession + Keychain). |
-| **Model**    | Plain `Codable` structs (`UserInfo`, `ChatMessage`, etc.).   |
+Wichtige Dateien sind `Synapse_ChatApp.swift` (App-Entry-Point,
+Scene-Wiring), `ContentView.swift` (Root-View-Router), `SynapseAppDelegate
+.swift` (APNs-Token via `UIApplicationDelegateAdaptor`), `Network/SynapseAPI
+.swift` (REST-Client für Login, Chat, Push, Files, Memory), `Network/
+KeychainHelper.swift` (sichere JWT- und Mind-Key-Speicherung),
+`Managers/AuthManager.swift` (Login-State, Session-Wiederherstellung),
+`Managers/PushManager.swift` (APNs-Registrierung, Inline-Reply),
+`Managers/FileDownloadManager.swift` (Attachment-Download & Cache) und
+`Managers/LoginRateLimiter.swift` (Client-seitiger Brute-Force-Schutz mit
+exponentiellem Backoff).
 
-### Key Files
+## Installation
 
-| File                                       | Role                                            |
-|--------------------------------------------|-------------------------------------------------|
-| `Synapse_ChatApp.swift`                    | App entry point, scene wiring.                  |
-| `ContentView.swift`                        | Root view router (logged-in vs. login).         |
-| `SynapseAppDelegate.swift`                 | APNs token delivery via `UIApplicationDelegateAdaptor`. |
-| `Network/SynapseAPI.swift`                 | REST client (login, chat, push, files, memory). |
-| `Network/KeychainHelper.swift`             | Secure JWT + Mind Key storage.                  |
-| `Managers/AuthManager.swift`               | Login state, session restore, token persistence.|
-| `Managers/PushManager.swift`               | APNs registration, inline reply, push tap.      |
-| `Managers/FileDownloadManager.swift`       | Attachment download + caching for preview.      |
-| `Managers/LoginRateLimiter.swift`          | Client-side brute-force protection (exponential backoff). |
-| `Helpers/DebouncedSearch.swift`            | Search input debouncing for Memory Browser.     |
-| `ViewModels/ChatViewModel.swift`           | Message list, send, reply, adaptive polling.    |
-| `ViewModels/SettingsViewModel.swift`       | Theme, language, push settings persistence.     |
-| `Views/MemoryBrowserView.swift`            | Memory list, search, verify/unverify toggle.    |
-| `Views/FilePreviewView.swift`              | QuickLook wrapper (iOS) / NSWorkspace open (macOS). |
-| `Models/MemoryEntry.swift`                 | Memory model with confidence, tags, verification. |
-| `Resources/{lang}.lproj/Localizable.strings`| UI strings per language.                       |
+### Voraussetzungen
 
----
+1. macOS 14+ mit Xcode 16+.
+2. Apple-Developer-Account (kostenlos für Gerätetests, kostenpflichtig für
+   TestFlight & App Store).
+3. Zugriff auf einen laufenden Synapse-Server (Default:
+   `https://synapse.schaefer.zone`).
+4. CocoaPods/SPM-Dependencies sind vendored – kein extra Setup nötig.
 
-## Getting Started
-
-### Prerequisites
-
-1. macOS 14+ with Xcode 16+.
-2. An Apple Developer account (free works for personal device testing;
-   paid account required for TestFlight & App Store).
-3. Access to a running Synapse server (default: `https://synapse.schaefer.zone`).
-4. CocoaPods / SPM dependencies are vendored — no extra setup needed.
-
-### Clone
+### Klonen & Öffnen
 
 ```bash
 git clone https://gitlab.com/schaefer-services/synapse-chat.git
@@ -173,48 +157,38 @@ cd synapse-chat
 open "Synapse Chat.xcodeproj"
 ```
 
----
+### Signing konfigurieren
 
-## Building
+1. Target **Synapse Chat** auswählen.
+2. Tab **Signing & Capabilities** öffnen.
+3. **Team** auswählen.
+4. **Bundle Identifier** setzen (z. B. `zone.schaefer.synapse-chat`).
+5. **Automatically manage signing** aktivieren.
 
-### 1. Open in Xcode
+### Server-URL konfigurieren (optional)
 
-```bash
-open "Synapse Chat.xcodeproj"
-```
-
-### 2. Configure signing
-
-1. Select the **Synapse Chat** target.
-2. **Signing & Capabilities** tab.
-3. Choose your **Team**.
-4. Set the **Bundle Identifier** (e.g. `zone.schaefer.synapse-chat`).
-5. Enable **Automatically manage signing**.
-
-### 3. Configure server URL (optional)
-
-If you run your own Synapse server, edit the `productionBaseURL` static
-property in `Synapse Chat/Network/SynapseAPI.swift`:
+Falls ein eigener Synapse-Server läuft, wird die statische Property
+`productionBaseURL` in `Synapse Chat/Network/SynapseAPI.swift` angepasst:
 
 ```swift
 nonisolated static let productionBaseURL: URL = URL(string: "https://your-server.example.com")
     ?? URL(fileURLWithPath: "/")
 ```
 
-### 4. Build & Run
+### Bauen & Ausführen
 
-- Pick a simulator (iPhone 15 Pro recommended).
-- Press <kbd>⌘R</kbd> to build and run.
+- Simulator auswählen (iPhone 15 Pro empfohlen).
+- <kbd>⌘R</kbd> zum Bauen und Ausführen.
 
-### 5. Build for device
+### Bauen für Gerät
 
-- Plug in your iPhone / iPad.
-- Select it in the device dropdown.
-- Press <kbd>⌘R</kbd>.
-- Trust your developer certificate on the device under
-  *Settings → General → VPN & Device Management*.
+- iPhone/iPad per USB anschließen.
+- Gerät im Device-Dropdown auswählen.
+- <kbd>⌘R</kbd> drücken.
+- Developer-Zertifikat auf dem Gerät unter
+  *Einstellungen → Allgemein → VPN & Geräte-Management* vertrauen.
 
-### Command-line build
+### Kommandozeilen-Build
 
 ```bash
 xcodebuild \
@@ -226,78 +200,38 @@ xcodebuild \
   archive
 ```
 
----
-
-## Configuration
-
-### Info.plist
-
-| Key                                | Value                              |
-|------------------------------------|------------------------------------|
-| `UIBackgroundModes`                | `remote-notification`, `fetch`     |
-| `ITSAppUsesNonExemptEncryption`    | `false`                            |
-
-> **App Transport Security (ATS):** No `NSAppTransportSecurity` key is
-> present, so the iOS default ATS policy applies: HTTPS-only with TLS 1.2+
-> minimum, no arbitrary HTTP loads allowed. This is the most secure
-> configuration. The `productionBaseURL` uses `https://`.
-
-### Entitlements (`Synapse_Chat.entitlements`)
-
-```xml
-<key>com.apple.developer.aps-environment</key>
-<string>development</string> <!-- or production -->
-<key>keychain-access-groups</key>
-<array>
-    <string>$(AppIdentifierPrefix)zone.schaefer.synapse-chat</string>
-</array>
-```
-
-### Privacy Manifest (`PrivacyInfo.xcprivacy`)
-
-A privacy manifest is included declaring:
-
-- **NSPrivacyTracking** = `false`
-- **NSPrivacyTrackingDomains** = `[]`
-- **NSPrivacyCollectedDataTypes** = email, name (optional), user content (messages)
-- **NSPrivacyAccessedAPITypes** = `NSPrivacyAccessedAPICategoryFileTimestamp`
-
-See `documentation/aso/xcode-settings-checklist.md` for the full template.
-
----
-
 ## API
 
-Synapse Chat consumes the Synapse REST API. Multi-device sync is achieved
-via adaptive HTTP polling of `/chat/history?since=ID` (3s active, 10s idle,
-30s background — see Bug E.5). All authenticated endpoints use a JWT Bearer
-token stored in the Keychain.
+Synapse Chat nutzt die Synapse-REST-API. Multi-Device-Sync läuft über
+adaptives HTTP-Polling gegen `/chat/history?since=ID` (3 Sek aktiv, 10 Sek
+idle, 30 Sek im Hintergrund). Alle authentifizierten Endpunkte erwarten
+einen JWT-Bearer-Token, der im Keychain gespeichert ist.
 
-### Authentication
+### Authentifizierung
 
-```
-POST /register                (no auth)
+```text
+POST /register                (kein Auth)
   Body: { "email": "...", "password": "...", "display_name": "..."? }
   → 200 { "status": "registered", "token": "<jwt>", "user": { "id", "email" } }
-  → 409 if email already registered
+  → 409 wenn E-Mail bereits registriert
 
-POST /login                    (no auth)
+POST /login                    (kein Auth)
   Body: { "email": "...", "password": "..." }
   → 200 { "status": "ok", "token": "<jwt>", "user": { "id", "email", "display_name" } }
-  → 401 on invalid credentials
+  → 401 bei falschen Credentials
 
 POST /logout                   (JWT)
-  → 200 (best-effort; always clears local token)
+  → 200 (Best-Effort; löscht immer den lokalen Token)
 
-GET  /chat/unread              (JWT) — token validity probe
+GET  /chat/unread              (JWT) — Token-Validitäts-Check
   → 200 { "agent": N, "human": N }
 ```
 
 ### Chat
 
-```
-GET  /chat/history?limit=N     (JWT) — most recent N messages
-GET  /chat/history?since=ID&limit=N  (JWT) — messages newer than ID
+```text
+GET  /chat/history?limit=N     (JWT) — die N neuesten Nachrichten
+GET  /chat/history?since=ID&limit=N  (JWT) — Nachrichten neuer als ID
   → 200 { "messages": [...], "count": N }
 
 POST /chat/send                (JWT)
@@ -315,232 +249,125 @@ GET  /chat/unread              (JWT) — unread agent message count
   → 200 { "agent": N, "human": N }
 ```
 
-### Files
+### Dateien, Push & Memory
 
-```
-GET  /chat/file/:id            (JWT) — download file bytes
-  → 200 <binary data>
-
-GET  /chat/files/:messageId    (JWT) — list files for a message
-  → 200 { "files": [{ "id", "filename", "mime_type", "file_size" }] }
-```
-
-### Push
-
-```
+```text
+GET  /chat/file/:id            (JWT) — Datei-Bytes herunterladen
+GET  /chat/files/:messageId    (JWT) — Dateien zu einer Nachricht listen
 POST /push/subscribe           (JWT)
-  Body: { "endpoint": "apns://<hex-token>", "keys": { "p256dh": "", "auth": "" } }
-  → 200
-
 POST /push/unsubscribe         (JWT)
-  Body: { "endpoint": "apns://<hex-token>" }
-  → 200
-```
-
-### Memory (requires Mind Key)
-
-```
-GET  /memory?key=<mindKey>&limit=N&offset=0   (JWT + Mind Key)
-  → 200 { "memories": [...], "count": N }
-
-GET  /memory/search?key=<mindKey>&q=...       (JWT + Mind Key)
-  → 200 { "memories": [...] }
-
+GET  /memory?key=<mindKey>     (JWT + Mind Key)
+GET  /memory/search?key=<mindKey>&q=... (JWT + Mind Key)
 GET  /memory/stats             (JWT + Mind Key)
-  → 200 { "total", "categories", "priorities", "verified", "unverified" }
-
-POST /memory/:id/verify        (JWT only)
-  → 200 { memory object with verified: true }
-
-POST /memory/:id/unverify      (JWT only)
-  → 200 { memory object with verified: false }
+POST /memory/:id/verify        (nur JWT)
+POST /memory/:id/unverify      (nur JWT)
 ```
 
-Full OpenAPI spec: <https://synapse.schaefer.zone/api/docs>
+Die vollständige OpenAPI-Spezifikation liegt unter
+<https://synapse.schaefer.zone/api/docs>.
 
----
+## Internationalisierung
 
-## Internationalization
+Synapse Chat liefert **20 Sprachen** out-of-the-box: Englisch, Deutsch,
+Chinesisch (vereinfacht), Hindi, Spanisch, Französisch, Arabisch,
+Portugiesisch, Russisch, Japanisch, Italienisch, Koreanisch, Niederländisch,
+Polnisch, Türkisch, Schwedisch, Vietnamesisch, Thai, Indonesisch und
+Ukrainisch. Alle UI-Strings liegen in
+`Synapse Chat/Resources/{lang}.lproj/Localizable.strings` und werden im Code
+via `String(localized:)` oder `LocalizedStringKey` referenziert.
 
-Synapse Chat ships with **20 languages** out of the box:
+### Neue Sprache hinzufügen
 
-| Code | Language     | Code | Language     |
-|------|--------------|------|--------------|
-| en   | English      | ja   | 日本語        |
-| de   | Deutsch      | it   | Italiano     |
-| zh   | 简体中文      | ko   | 한국어        |
-| hi   | हिन्दी        | nl   | Nederlands   |
-| es   | Español      | pl   | Polski       |
-| fr   | Français     | tr   | Türkçe       |
-| ar   | العربية      | sv   | Svenska      |
-| pt   | Português    | vi   | Tiếng Việt   |
-| ru   | Русский      | th   | ไทย          |
-|      |              | id   | Bahasa Indonesia |
-|      |              | uk   | Українська   |
-
-All UI strings live in `Synapse Chat/Resources/{lang}.lproj/Localizable.strings`
-and are accessed in code via `String(localized:)` or `LocalizedStringKey`:
-
-```swift
-Text("login.title")                // SwiftUI auto-localizes
-Text(String(localized: "chat.send"))
-```
-
-### Adding a new language
-
-1. Create `Resources/{code}.lproj/Localizable.strings`.
-2. Translate all keys (use `en.lproj` as the template).
-3. Add the language code to the project's `CFBundleLocalizations` in Xcode:
-   *Project → Info → Localizations → +*.
-4. Run `xcodebuild` to verify.
-
----
-
-## Testing
-
-The project includes two test targets:
-
-| Target                          | Purpose                              |
-|---------------------------------|--------------------------------------|
-| `Synapse ChatTests`             | Unit tests (ViewModels, Services).   |
-| `Synapse ChatUITests`           | UI tests (LaunchTests + flow tests). |
-
-### Run tests
-
-```bash
-xcodebuild test \
-  -project "Synapse Chat.xcodeproj" \
-  -scheme "Synapse Chat" \
-  -destination 'platform=iOS Simulator,name=iPhone 15 Pro'
-```
-
-### Coverage
-
-Aim for ≥ 80 % on `Services/` and `ViewModels/`. UI test coverage focuses on
-the critical flows: login, send message, reply, attach file, settings toggle.
-
----
+1. `Resources/{code}.lproj/Localizable.strings` anlegen.
+2. Alle Keys übersetzen (Vorlage: `en.lproj`).
+3. Sprachcode in Xcode unter *Project → Info → Localizations → +* aufnehmen.
+4. `xcodebuild` ausführen und verifizieren.
 
 ## CI/CD
 
-We use **GitLab CI** with a macOS runner (see `.gitlab-ci.yml`).
+Die Pipeline nutzt **GitLab CI** mit einem macOS-Runner (Tags: `macos-arm`)
+und inkludiert die Templates `schaeferms/ci-templates/templates/lint.yml`
+und `templates/ios-xcode.yml`. Die Stages sind `lint`, `test`, `build` und
+`publish`. Der `lint`-Stage prüft 13 Dateitypen (Markdown, YAML, JSON, XML,
+Shell, Python, JS, CSS, HTML, TOML, INI, ENV). Im `test`-Stage läuft
+`xcodebuild test` auf dem neuesten verfügbaren iPhone-Simulator, dessen Name
+dynamisch via `xcrun simctl list devices available` ermittelt wird – das
+macht die Pipeline robust gegen Xcode-Versionswechsel (iPhone 16/17/18).
 
-### Pipeline stages
-
-1. **lint** — Multi-language linters (markdown, yaml, json, xml, shell, python, js, css, html, toml, ini, env).
-2. **test** — `xcodebuild test` on the latest available iPhone simulator.
-3. **build** — Release archive for iOS, upload to TestFlight.
-4. **publish** — App Store Connect upload (on tagged commits).
-
-### Required CI secrets
-
-| Variable                  | Purpose                            |
-|---------------------------|------------------------------------|
-| `APP_STORE_CONNECT_KEY`   | App Store Connect API key (JWT).   |
-| `MATCH_PASSWORD`          | fastlane match cert repo password. |
-
----
+Der `build:ios`-Job inkrementiert `CURRENT_PROJECT_VERSION` automatisch aus
+der Git-Commit-Count (plus Offset 100), weil App Store Connect Uploads mit
+bereits verwendeter Build-Nummer ablehnt. Das Signing läuft über
+`fastlane match` gegen das `apple-certificates`-Repo, der finale Upload zu
+TestFlight über `fastlane pilot`. Wenn der Upload fehlschlägt, bricht der
+Job mit einer detaillierten Fehlermeldung und Handlungsanleitung ab (Commit
+`cbc2a8b9` in `ci-templates`). Benötigte CI-Variablen sind
+`APP_STORE_CONNECT_KEY` (App Store Connect API-Key als JWT) und
+`MATCH_PASSWORD` (Passwort für das fastlane-match-Cert-Repo).
 
 ## Deployment
 
 ### TestFlight (Beta)
 
-1. Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.pbxproj`.
-2. Commit + push to `main` (CI triggers beta upload).
-3. Add test notes in App Store Connect → TestFlight.
-4. Distribute to internal + external testers.
+1. `MARKETING_VERSION` und `CURRENT_PROJECT_VERSION` in `project.pbxproj`
+   anpassen (passen automatisch zur `VERSION`-Datei).
+2. Commit + Push nach `main` (CI triggert Beta-Upload).
+3. Testnotizen in App Store Connect → TestFlight hinterlegen.
+4. An interne und externe Tester verteilen.
 
-### App Store (Production)
+### App Store (Produktion)
 
-1. Update `documentation/aso/metadata.txt` if needed.
-2. Generate fresh screenshots via `documentation/aso/screenshot-automation.sh`.
-3. Tag the commit: `git tag v1.0.0 && git push --tags`.
-4. CI builds + uploads to App Store Connect.
-5. Submit for review in ASC.
-6. After approval, release immediately or schedule phased rollout.
+1. `documentation/aso/metadata.txt` bei Bedarf aktualisieren.
+2. Frische Screenshots via `documentation/aso/screenshot-automation.sh`
+   generieren.
+3. Commit taggen: `git tag v1.0.0 && git push --tags`.
+4. CI baut + lädt zu App Store Connect hoch.
+5. In ASC einreichen und Review abwarten.
+6. Nach Approval sofort veröffentlichen oder Phased Rollout planen.
 
-### Pre-release checklist
+### Pre-Release-Checkliste
 
-- [ ] All tests green on CI.
-- [ ] `MARKETING_VERSION` matches `VERSION` file.
-- [ ] Privacy policy URL reachable: <https://synapse.schaefer.zone/privacy>.
-- [ ] Screenshots updated for all device sizes.
-- [ ] Release notes ready (de, en at minimum).
-- [ ] Privacy manifest reviewed.
+- [ ] Alle Tests grün auf CI.
+- [ ] `MARKETING_VERSION` stimmt mit `VERSION`-Datei überein.
+- [ ] Privacy-Policy-URL erreichbar: <https://synapse.schaefer.zone/privacy>.
+- [ ] Screenshots für alle Device-Größen aktualisiert.
+- [ ] Release-Notes fertig (mindestens de, en).
+- [ ] Privacy-Manifest geprüft.
 
----
+## Projektstruktur
 
-## Project Structure
-
-```
+```text
 synapse-chat/
 ├── Synapse Chat/
-│   ├── Synapse_ChatApp.swift          # @main entry
-│   ├── ContentView.swift              # root view
-│   ├── SynapseAppDelegate.swift       # APNs token delivery
+│   ├── Synapse_ChatApp.swift          # @main-Entry
+│   ├── ContentView.swift              # Root-View
+│   ├── SynapseAppDelegate.swift       # APNs-Token-Delivery
 │   ├── Info.plist
 │   ├── Synapse_Chat.entitlements
-│   ├── Helpers/
-│   │   ├── PlatformColors.swift       # semantic colors + ThemeMode
-│   │   ├── LanguageCatalog.swift      # 20-language catalog
-│   │   └── DebouncedSearch.swift       # search debouncing helper
-│   ├── Managers/
-│   │   ├── AuthManager.swift          # login/session state
-│   │   ├── PushManager.swift          # APNs + inline reply
-│   │   ├── FileDownloadManager.swift  # attachment download/cache
-│   │   └── LoginRateLimiter.swift     # brute-force protection
-│   ├── Models/
-│   │   ├── ChatMessage.swift
-│   │   ├── ChatFile.swift
-│   │   ├── ChatStatus.swift
-│   │   ├── UserInfo.swift
-│   │   ├── MemoryEntry.swift
-│   │   ├── MemoryStats.swift
-│   │   └── AppSettings.swift
-│   ├── Network/
-│   │   ├── SynapseAPI.swift           # REST client
-│   │   ├── KeychainHelper.swift       # JWT + Mind Key storage
-│   │   └── UITestMockURLProtocol.swift # UI test mock
-│   ├── ViewModels/
-│   │   ├── ChatViewModel.swift
-│   │   └── SettingsViewModel.swift
-│   ├── Views/
-│   │   ├── LoginView.swift
-│   │   ├── ChatView.swift
-│   │   ├── MessageBubbleView.swift
-│   │   ├── SettingsView.swift
-│   │   ├── MemoryBrowserView.swift
-│   │   ├── FilePreviewView.swift
-│   │   └── StatusLEDView.swift
-│   ├── Resources/
-│   │   ├── en.lproj/Localizable.strings
-│   │   ├── de.lproj/Localizable.strings
-│   │   └── ... (20 languages)
+│   ├── Helpers/                       # PlatformColors, LanguageCatalog, DebouncedSearch
+│   ├── Managers/                      # AuthManager, PushManager, FileDownloadManager, LoginRateLimiter
+│   ├── Models/                        # ChatMessage, ChatFile, UserInfo, MemoryEntry, Mind, …
+│   ├── Network/                       # SynapseAPI, KeychainHelper, UITestMockURLProtocol
+│   ├── ViewModels/                    # ChatViewModel, SettingsViewModel
+│   ├── Views/                         # LoginView, ChatView, MessageBubbleView, …
+│   ├── Resources/                     # 20 .lproj/Localizable.strings
 │   └── Assets.xcassets/
-├── Synapse ChatTests/                 # Unit tests (100+ tests)
-├── Synapse ChatUITests/               # UI tests
+├── Synapse ChatTests/                 # Unit-Tests
+├── Synapse ChatUITests/               # UI-Tests
 ├── documentation/
 │   ├── user-guide.md
-│   └── aso/
-│       ├── app-store-connect-setup.md
-│       ├── metadata.txt
-│       ├── description.html
-│       ├── screenshot-concept.md
-│       ├── screenshot-automation.sh
-│       ├── xcode-settings-checklist.md
-│       ├── review-guidelines-checklist.md
-│       └── troubleshooting-guide.md
-├── README.md                          # this file
+│   ├── architecture.md                # neu in diesem Commit
+│   ├── deployment.md                  # neu in diesem Commit
+│   ├── development.md                 # neu in diesem Commit
+│   └── aso/                           # App Store Optimization (nicht anfassen)
+├── README.md                          # diese Datei
 └── VERSION                            # 1.0.0
 ```
 
----
+## Lizenz & Kontakt
 
-## License & Contact
+**Proprietär** – © 2025 Schäfer Services. Alle Rechte vorbehalten.
 
-**Proprietary** — © 2025 Schäfer Services. All rights reserved.
-
-Source code available at <https://gitlab.com/schaefer-services/synapse-chat>.
+Quellcode unter <https://gitlab.com/schaefer-services/synapse-chat>.
 
 - **Web**: <https://synapse.schaefer.zone>
 - **Support**: <synapse@schaefer.zone>
