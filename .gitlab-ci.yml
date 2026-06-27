@@ -19,6 +19,7 @@ stages:
   - publish
 
 variables:
+  IOS_PLATFORMS: "ios macos"
   IOS_BUNDLE_ID: "de.schaefer-services.Synapse-Chat"
   IOS_SCHEME: "Synapse Chat"
   IOS_PROJECT: "Synapse Chat.xcodeproj"
