@@ -219,8 +219,8 @@
 "api.error.unauthorized" = "Sitzung abgelaufen. Bitte erneut anmelden.";
 "api.error.not_found" = "Ressource nicht gefunden.";
 "api.error.rate_limited" = "Zu viele Anfragen. Bitte gleich noch einmal versuchen.";
-"api.error.file_too_large" = "File too large (max %@ MB).";
+"api.error.file_too_large" = "File too large (max %d MB).";
 "api.error.invalid_response" = "Ungültige Serverantwort.";
-"api.error.http_error" = "Server error (HTTP %@).";
+"api.error.http_error" = "Server error (HTTP %d).";
 "api.error.network" = "Network error: %@";
 "api.error.decoding" = "Failed to parse server response: %@";

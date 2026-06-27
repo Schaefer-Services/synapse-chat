@@ -219,8 +219,8 @@
 "api.error.unauthorized" = "Sesja wygasła. Zaloguj się ponownie.";
 "api.error.not_found" = "Resource not found.";
 "api.error.rate_limited" = "Too many requests. Please try again in a moment.";
-"api.error.file_too_large" = "File too large (max %@ MB).";
+"api.error.file_too_large" = "File too large (max %d MB).";
 "api.error.invalid_response" = "Invalid response from server.";
-"api.error.http_error" = "Server error (HTTP %@).";
+"api.error.http_error" = "Server error (HTTP %d).";
 "api.error.network" = "Network error: %@";
 "api.error.decoding" = "Failed to parse server response: %@";
