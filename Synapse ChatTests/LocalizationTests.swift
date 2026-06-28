@@ -576,13 +576,13 @@ final class LocalizationTests: XCTestCase {
                 let ns = value as NSString
                 let range = NSRange(location: 0, length: ns.length)
                 if regex.firstMatch(in: value, options: [], range: range) != nil {
-                    failures.append("\(lang).\(key): contains \${...} — use %@ / %d instead")
+                    failures.append("\(lang).\(key): contains ${...} — use %@ / %d instead")
                 }
             }
         }
         XCTAssertTrue(failures.isEmpty,
                       """
-                      JavaScript-style \${...} placeholders found (renders verbatim \
+                      JavaScript-style ${...} placeholders found (renders verbatim \
                       — Swift uses %@ / %d for substitution):
                       \(failures.joined(separator: "\n"))
                       """)
