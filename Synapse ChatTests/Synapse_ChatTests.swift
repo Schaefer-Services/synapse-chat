@@ -3599,18 +3599,20 @@ final class Synapse_ChatTests: XCTestCase {
     private func makeMessage(
         id: Int,
         role: String = "agent",
-        content: String = "msg \(id)",
-        createdAt: Int = 1_700_000_000 + id,
+        content: String? = nil,
+        createdAt: Int? = nil,
         replyToId: Int? = nil,
         quotedContent: String? = nil,
         quotedRole: String? = nil,
         files: [ChatFile]? = nil
     ) -> ChatMessage {
+        let resolvedContent = content ?? "msg \(id)"
+        let resolvedCreatedAt = createdAt ?? (1_700_000_000 + id)
         ChatMessage(
             id: id,
             role: role,
-            content: content,
-            created_at: createdAt,
+            content: resolvedContent,
+            created_at: resolvedCreatedAt,
             read_at: nil,
             reply_to_id: replyToId,
             quoted_content: quotedContent,
@@ -3624,15 +3626,17 @@ final class Synapse_ChatTests: XCTestCase {
     private func messageJSON(
         id: Int,
         role: String = "agent",
-        content: String = "msg \(id)",
-        createdAt: Int = 1_700_000_000 + id,
+        content: String? = nil,
+        createdAt: Int? = nil,
         replyToId: Int? = nil
     ) -> [String: Any] {
+        let resolvedContent = content ?? "msg \(id)"
+        let resolvedCreatedAt = createdAt ?? (1_700_000_000 + id)
         var dict: [String: Any] = [
             "id": id,
             "role": role,
-            "content": content,
-            "created_at": createdAt,
+            "content": resolvedContent,
+            "created_at": resolvedCreatedAt,
             "read_at": NSNull(),
             "reply_to_id": NSNull(),
             "quoted_content": NSNull(),
