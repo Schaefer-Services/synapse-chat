@@ -5348,7 +5348,7 @@ final class Synapse_ChatTests: XCTestCase {
     /// or rejection. Guards against an accidental length cap that
     /// would silently drop the tail of a long paste.
     @MainActor
-    func testSendMessageWithVeryLongContent() async {
+    func testSendMessageWithVeryLongContent() async throws {
         throw XCTSkip("Skipped: URLProtocol body capture crashes in CI")
         let api = makeMockAPI()
         api.keychain.save(token: "jwt-test")
@@ -5399,7 +5399,7 @@ final class Synapse_ChatTests: XCTestCase {
     /// without mangling them. JSON encoding is the risk surface —
     /// these characters must survive the round-trip intact.
     @MainActor
-    func testSendMessageWithSpecialCharacters() async {
+    func testSendMessageWithSpecialCharacters() async throws {
         throw XCTSkip("Skipped: URLProtocol body capture crashes in CI")
         let api = makeMockAPI()
         api.keychain.save(token: "jwt-test")
