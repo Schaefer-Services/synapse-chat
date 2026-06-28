@@ -5456,7 +5456,7 @@ final class Synapse_ChatTests: XCTestCase {
     /// (quotes, backslashes, braces) must be passed verbatim — the
     /// JSONEncoder handles escaping, so callers shouldn't pre-escape.
     @MainActor
-    func testSendMessageWithJSONLikeContentIsNotDoubleEscaped() async {
+    func testSendMessageWithJSONLikeContentIsNotDoubleEscaped() async throws {
         throw XCTSkip("Skipped: URLProtocol body capture crashes in CI")
         let api = makeMockAPI()
         api.keychain.save(token: "jwt-test")
