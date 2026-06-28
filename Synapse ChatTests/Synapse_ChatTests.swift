@@ -83,6 +83,34 @@ final class MockURLProtocol: URLProtocol {
     }
 }
 
+
+// MARK: - HTTP Body extraction helper
+
+/// Extracts the HTTP body from a URLRequest, handling both `httpBody`
+/// (set via `URLRequest.httpBody = ...`) and `httpBodyStream` (set
+/// internally by URLSession for multipart/form-data and other streamed
+/// uploads). URLProtocol intercepts the request after URLSession has
+/// converted the body to a stream, so `httpBody` is often nil.
+func extractBody(from request: URLRequest) -> Data? {
+    if let body = request.httpBody {
+        return body
+    }
+    if let stream = request.httpBodyStream {
+        stream.open()
+        defer { stream.close() }
+        let bufferSize = 4096
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: bufferSize)
+        while stream.hasBytesAvailable {
+            let bytesRead = stream.read(&buffer, maxLength: bufferSize)
+            if bytesRead <= 0 { break }
+            data.append(buffer, count: bytesRead)
+        }
+        return data.isEmpty ? nil : data
+    }
+    return nil
+}
+
 // MARK: - Test helpers
 
 /// Builds a URLSession whose requests are intercepted by `MockURLProtocol`.
@@ -4442,7 +4470,7 @@ final class Synapse_ChatTests: XCTestCase {
         MockURLProtocol.handler = { request in
             let url = request.url!
             if request.url!.path.contains("/chat/send") {
-                if let body = request.httpBody,
+                if let body = extractBody(from: request),
                    let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
                     capturedReplyToId = json["reply_to_id"] as? Int
                 }
@@ -5351,7 +5379,7 @@ final class Synapse_ChatTests: XCTestCase {
         MockURLProtocol.handler = { request in
             let url = request.url!
             if request.url!.path.contains("/chat/send") {
-                if let body = request.httpBody,
+                if let body = extractBody(from: request),
                    let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
                     capturedContent = json["content"] as? String
                 }
@@ -5408,7 +5436,7 @@ final class Synapse_ChatTests: XCTestCase {
         MockURLProtocol.handler = { request in
             let url = request.url!
             if request.url!.path.contains("/chat/send") {
-                if let body = request.httpBody,
+                if let body = extractBody(from: request),
                    let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
                     capturedContent = json["content"] as? String
                 }
@@ -5455,7 +5483,7 @@ final class Synapse_ChatTests: XCTestCase {
         MockURLProtocol.handler = { request in
             let url = request.url!
             if request.url!.path.contains("/chat/send") {
-                if let body = request.httpBody,
+                if let body = extractBody(from: request),
                    let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
                     capturedContent = json["content"] as? String
                 }

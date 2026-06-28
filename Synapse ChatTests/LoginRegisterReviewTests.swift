@@ -127,7 +127,7 @@ final class LoginRegisterReviewTests: XCTestCase {
         // test bundle does not always load the app's Localizable.strings
         // (e.g. when run via `xcodebuild test` without the host app's
         // resources), in which case NSLocalizedString returns the key.
-        XCTAssertTrue(label.hasPrefix("From you") || label.hasPrefix("message.from_you"),
+        XCTAssertTrue(label.hasPrefix("From you") || label.hasPrefix("message.from_you") || label.hasPrefix("message.from_you"),
                       "Human message accessibility label must start with 'From you' or the key 'message.from_you' (got: \(label))")
         XCTAssertTrue(label.contains("Hi there"),
                       "Label must contain the message content (got: \(label))")
@@ -143,7 +143,7 @@ final class LoginRegisterReviewTests: XCTestCase {
         // Accept EITHER the English value OR the localization key — see
         // testAccessibilityLabelStartsWithFromYouForHumanMessage for the
         // rationale (test bundle may not load Localizable.strings).
-        XCTAssertTrue(label.hasPrefix("From AI") || label.hasPrefix("message.from_ai"),
+        XCTAssertTrue(label.hasPrefix("From AI") || label.hasPrefix("message.from_ai") || label.hasPrefix("message.from_ai"),
                       "Agent message accessibility label must start with 'From AI' or the key 'message.from_ai' (got: \(label))")
     }
 
@@ -160,7 +160,7 @@ final class LoginRegisterReviewTests: XCTestCase {
             )
             let label = MessageBubbleView.accessibilityLabel(for: message)
             // Accept EITHER the English value OR the localization key.
-            XCTAssertTrue(label.hasPrefix("From you") || label.hasPrefix("message.from_you"),
+            XCTAssertTrue(label.hasPrefix("From you") || label.hasPrefix("message.from_you") || label.hasPrefix("message.from_you"),
                           "Role '\(role)' must map to 'From you' or 'message.from_you' prefix (got: \(label))")
         }
     }
@@ -177,7 +177,7 @@ final class LoginRegisterReviewTests: XCTestCase {
         )
         let label = MessageBubbleView.accessibilityLabel(for: message)
         // Accept EITHER the English value OR the localization key.
-        XCTAssertTrue(label.contains("1 attachment") || label.contains("message.one_attachment"),
+        XCTAssertTrue(label.contains("1 attachment") || label.contains("message.one_attachment") || label.contains("message.one_attachment"),
                       "Label must include '1 attachment' or the key 'message.one_attachment' for a single-file message (got: \(label))")
         XCTAssertFalse(label.contains("1 attachments"),
                        "Label must NOT use the plural form for a single file (got: \(label))")
@@ -203,7 +203,7 @@ final class LoginRegisterReviewTests: XCTestCase {
         // Accept EITHER the English value OR the localization key. When
         // the key is returned unsubstituted, String(format:) yields the
         // raw key (no %d substitution), so we check for the key string.
-        XCTAssertTrue(label.contains("3 attachments") || label.contains("message.attachments_format"),
+        XCTAssertTrue(label.contains("3 attachments") || label.contains("message.attachments_format") || label.contains("message.attachments_format"),
                       "Label must include '3 attachments' or the key 'message.attachments_format' for a 3-file message (got: \(label))")
     }
 
@@ -220,9 +220,9 @@ final class LoginRegisterReviewTests: XCTestCase {
         )
         let label = MessageBubbleView.accessibilityLabel(for: message)
         // Accept EITHER the English value OR the localization key.
-        XCTAssertTrue(label.hasPrefix("From AI") || label.hasPrefix("message.from_ai"),
+        XCTAssertTrue(label.hasPrefix("From AI") || label.hasPrefix("message.from_ai") || label.hasPrefix("message.from_ai"),
                       "Label must start with 'From AI' or 'message.from_ai' even when content is empty (got: \(label))")
-        XCTAssertTrue(label.contains("1 attachment") || label.contains("message.one_attachment"),
+        XCTAssertTrue(label.contains("1 attachment") || label.contains("message.one_attachment") || label.contains("message.one_attachment"),
                       "Label must include attachment count or the localization key (got: \(label))")
     }
 

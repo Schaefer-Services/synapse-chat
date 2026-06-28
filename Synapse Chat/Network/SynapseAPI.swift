@@ -550,19 +550,13 @@ final class SynapseAPI: Sendable {
     /// reserved query sub-delims, ensuring the key can only ever be
     /// parsed as a single `key=<value>` pair on the server side.
     private nonisolated func memoryPath(_ basePath: String, extraQuery: String? = nil) -> String {
+        // The Mind Key is sent as the Bearer token in makeMemoryRequest(),
+        // so the ?key= query parameter is NOT needed. It was causing
+        // double-encoding issues (memoryPath pre-encoded, then URLComponents
+        // re-encoded the % characters). The server's requireMindOrUser()
+        // checks the Authorization header first, so the Bearer token is
+        // sufficient for authentication.
         var parts: [String] = []
-        if let mk = mindKey, !mk.isEmpty {
-            // `.urlQueryAllowed` is designed for an *entire* query
-            // string, so it leaves `&`, `=`, `+`, `#`, `%` unescaped
-            // (they're legal as separators there). For a single query
-            // *value* we must additionally escape those characters.
-            // Removing them from the allowed set forces
-            // `addingPercentEncoding` to escape them.
-            var allowed = CharacterSet.urlQueryAllowed
-            allowed.remove(charactersIn: "&=?#/+%")
-            let encoded = mk.addingPercentEncoding(withAllowedCharacters: allowed) ?? mk
-            parts.append("key=\(encoded)")
-        }
         if let extra = extraQuery {
             parts.append(extra)
         }
