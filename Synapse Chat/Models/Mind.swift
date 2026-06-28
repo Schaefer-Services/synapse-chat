@@ -72,6 +72,11 @@ nonisolated struct ListMindsResponse: Decodable {
     let minds: [Mind]
     let count: Int
 
+    enum CodingKeys: String, CodingKey {
+        case minds
+        case count
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         minds = try container.decodeIfPresent([Mind].self, forKey: .minds) ?? []

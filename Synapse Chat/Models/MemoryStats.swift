@@ -23,12 +23,10 @@ nonisolated struct MemoryStats: Codable, Equatable, Sendable {
     let verified: Int
     let unverified: Int
 
-    /// Explicit memberwise initializer. Defining `init(from:)` below
-    /// would otherwise suppress Swift's synthesised memberwise init,
-    /// breaking every existing test that constructs `MemoryStats`
-    /// directly (e.g. `testMemoryStatsVerifiedPercentage`). Declaring
-    /// it explicitly preserves the
-    /// `(total:categories:priorities:verified:unverified:)` signature.
+    enum CodingKeys: String, CodingKey {
+        case total, categories, priorities, verified, unverified
+    }
+
     init(total: Int,
          categories: [String: Int] = [:],
          priorities: [String: Int] = [:],
@@ -41,18 +39,6 @@ nonisolated struct MemoryStats: Codable, Equatable, Sendable {
         self.unverified = unverified
     }
 
-    /// Custom decoder: `categories` and `priorities` default to an
-    /// empty dictionary when absent or `null` in the JSON. The
-    /// backend's `/memory/stats` may legitimately omit these keys
-    /// for a freshly-provisioned Mind that has no memories yet —
-    /// without this fallback, decoding would throw `keyNotFound` and
-    /// the user would see a generic ".decoding" error in
-    /// `MemoryBrowserView` instead of an empty stats screen.
-    ///
-    /// `total`, `verified`, and `unverified` remain required: they
-    /// are scalar counts that the spec guarantees are always present,
-    /// and silently defaulting them to `0` would mask a real backend
-    /// malfunction.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         total = try container.decode(Int.self, forKey: .total)

@@ -89,11 +89,13 @@ nonisolated struct MemoryListResponse: Decodable {
     let memories: [MemoryEntry]
     let count: Int?
 
+    enum CodingKeys: String, CodingKey {
+        case memories
+        case count
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        // `decodeIfPresent` handles both missing keys and explicit
-        // `null`; an additional `?? []` covers the (defensive) case
-        // where `decodeIfPresent` somehow still yields `nil`.
         memories = try container.decodeIfPresent([MemoryEntry].self, forKey: .memories) ?? []
         count = try container.decodeIfPresent(Int.self, forKey: .count)
     }

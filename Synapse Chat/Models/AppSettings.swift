@@ -41,12 +41,10 @@ nonisolated struct AppSettings: Codable, Equatable, Sendable {
 
     static let `default` = AppSettings()
 
-    /// Explicit memberwise initializer. Defining `init(from:)` below
-    /// would otherwise suppress Swift's synthesised memberwise init,
-    /// breaking every existing call site (tests, SettingsViewModel
-    /// snapshots, etc.). Declaring it explicitly preserves the
-    /// `(theme:language:pushEnabled:)` signature with default
-    /// arguments matching the property declarations.
+    enum CodingKeys: String, CodingKey {
+        case theme, language, pushEnabled
+    }
+
     init(theme: ThemeMode = .system,
          language: String = "en",
          pushEnabled: Bool = true) {
@@ -55,36 +53,23 @@ nonisolated struct AppSettings: Codable, Equatable, Sendable {
         self.pushEnabled = pushEnabled
     }
 
-    /// Custom decoder that gracefully tolerates an unknown `theme`
-    /// raw value. Without this, a future app version that adds e.g.
-    /// `case oled` and persists `AppSettings` to JSON (iCloud sync,
-    /// backup/restore, remote config) would make the JSON unreadable
-    /// for older app versions — `JSONDecoder` would throw
-    /// `typeMismatch` and the user would lose ALL settings (theme +
-    /// language + push) just because one field had an unknown case.
-    ///
-    /// Falling back to `.system` (the documented default) preserves
-    /// the rest of the snapshot and matches the behaviour of
-    /// `SettingsViewModel.loadSettings()`, which already does
-    /// `ThemeMode(rawValue: storedTheme ?? "") ?? .system` at the
-    /// UserDefaults level.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        // `decodeIfPresent` returns `nil` for both missing keys and
-        // explicit `null`; we then try `ThemeMode(rawValue:)` and
-        // fall back to `.system` for unknown raw values.
         if let raw = try container.decodeIfPresent(String.self, forKey: .theme),
            let mode = ThemeMode(rawValue: raw) {
             theme = mode
         } else {
             theme = .system
         }
-        // Language defaults to "en" if absent or null — matches the
-        // property's default value and the catalog's fallback.
         language = try container.decodeIfPresent(String.self, forKey: .language) ?? "en"
         if language.isEmpty { language = "en" }
-        // `Bool` decoding is strict; absence / null falls back to
-        // the property's default (`true`).
         pushEnabled = try container.decodeIfPresent(Bool.self, forKey: .pushEnabled) ?? true
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(theme.rawValue, forKey: .theme)
+        try container.encode(language, forKey: .language)
+        try container.encode(pushEnabled, forKey: .pushEnabled)
     }
 }
