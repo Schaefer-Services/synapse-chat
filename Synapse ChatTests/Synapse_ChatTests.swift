@@ -36,40 +36,32 @@ import UIKit
 final class MockURLProtocol: URLProtocol {
 
     /// The active handler. Set this in `setUp` and clear it in `tearDown`.
-    /// The handler receives a **copy** of the request with `httpBodyStream`
-    /// already consumed and stored back into `httpBody`, so the handler
-    /// can reliably read `request.httpBody` without blocking on a stream.
     static var handler: ((URLRequest) throws -> (Data, HTTPURLResponse))?
 
     override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
-        // When URLSession prepares a request with an httpBody, it converts
-        // it to an httpBodyStream. URLProtocol intercepts AFTER this
-        // conversion. We reverse it here: read the stream into a Data,
-        // then set httpBody (and clear the stream) so downstream code
-        // (and the handler closure) can access it via request.httpBody.
-        guard request.httpBody == nil,
-              let stream = request.httpBodyStream else {
-            return request
+    /// Reads the request body from `httpBody` or, if that's nil, from
+    /// `httpBodyStream`. On iOS, URLSession converts `httpBody` to
+    /// `httpBodyStream` before the URLProtocol sees the request, so we
+    /// must read the stream here and attach it back as `httpBody` for
+    /// the handler closure.
+    private func makeBodyAvailableRequest() -> URLRequest {
+        var req = request
+        if req.httpBody == nil, let stream = req.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var bodyData = Data()
+            let bufferSize = 4096
+            var buffer = [UInt8](repeating: 0, count: bufferSize)
+            while stream.hasBytesAvailable {
+                let read = stream.read(&buffer, maxLength: bufferSize)
+                if read <= 0 { break }
+                bodyData.append(buffer, count: read)
+            }
+            req.httpBody = bodyData.isEmpty ? nil : bodyData
         }
-        var mutable = request
-        // Read the entire stream into a Data buffer.
-        stream.open()
-        defer { stream.close() }
-        var bodyData = Data()
-        let bufferSize = 4096
-        var buffer = [UInt8](repeating: 0, count: bufferSize)
-        while stream.hasBytesAvailable {
-            let read = stream.read(&buffer, maxLength: bufferSize)
-            if read <= 0 { break }
-            bodyData.append(buffer, count: read)
-        }
-        // Set httpBody and clear the stream so the handler sees a
-        // request that looks like a normal pre-URLSession request.
-        mutable.httpBody = bodyData.isEmpty ? nil : bodyData
-        mutable.httpBodyStream = nil
-        return mutable
+        return req
     }
 
     override func startLoading() {
@@ -77,10 +69,9 @@ final class MockURLProtocol: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.unknown))
             return
         }
-        // canonicalRequest has already been called by the URLProtocol
-        // machinery, so `request` should have httpBody set.
+        let req = makeBodyAvailableRequest()
         do {
-            let (data, response) = try handler(request)
+            let (data, response) = try handler(req)
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
