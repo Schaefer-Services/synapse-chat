@@ -36,16 +36,49 @@ import UIKit
 final class MockURLProtocol: URLProtocol {
 
     /// The active handler. Set this in `setUp` and clear it in `tearDown`.
+    /// The handler receives a **copy** of the request with `httpBodyStream`
+    /// already consumed and stored back into `httpBody`, so the handler
+    /// can reliably read `request.httpBody` without blocking on a stream.
     static var handler: ((URLRequest) throws -> (Data, HTTPURLResponse))?
 
     override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        // When URLSession prepares a request with an httpBody, it converts
+        // it to an httpBodyStream. URLProtocol intercepts AFTER this
+        // conversion. We reverse it here: read the stream into a Data,
+        // then set httpBody (and clear the stream) so downstream code
+        // (and the handler closure) can access it via request.httpBody.
+        guard request.httpBody == nil,
+              let stream = request.httpBodyStream else {
+            return request
+        }
+        var mutable = request
+        // Read the entire stream into a Data buffer.
+        stream.open()
+        defer { stream.close() }
+        var bodyData = Data()
+        let bufferSize = 4096
+        var buffer = [UInt8](repeating: 0, count: bufferSize)
+        while stream.hasBytesAvailable {
+            let read = stream.read(&buffer, maxLength: bufferSize)
+            if read <= 0 { break }
+            bodyData.append(buffer, count: read)
+        }
+        // Set httpBody and clear the stream so the handler sees a
+        // request that looks like a normal pre-URLSession request.
+        mutable.httpBody = bodyData.isEmpty ? nil : bodyData
+        mutable.httpBodyStream = nil
+        return mutable
+    }
 
     override func startLoading() {
         guard let handler = MockURLProtocol.handler else {
             client?.urlProtocol(self, didFailWithError: URLError(.unknown))
             return
         }
+        // canonicalRequest has already been called by the URLProtocol
+        // machinery, so `request` should have httpBody set.
         do {
             let (data, response) = try handler(request)
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -92,7 +125,7 @@ final class MockURLProtocol: URLProtocol {
 /// uploads). URLProtocol intercepts the request after URLSession has
 /// converted the body to a stream, so `httpBody` is often nil.
 func extractBody(from request: URLRequest) -> Data? {
-    if let body = extractBody(from: request) {
+    if let body = request.httpBody {
         return body
     }
     if let stream = request.httpBodyStream {
@@ -1942,7 +1975,6 @@ final class Synapse_ChatTests: XCTestCase {
     /// the multipart body and asserting the hostile characters don't
     /// appear in their raw form in the part headers.
     func testMultipartFilenameSanitizesCRLFAndQuotes() async throws {
-        throw XCTSkip("Skipped: URLProtocol body capture crashes in CI")
         let api = makeMockAPI()
         api.keychain.save(token: "jwt-test")
 
@@ -1957,7 +1989,7 @@ final class Synapse_ChatTests: XCTestCase {
 
         var capturedBody: Data?
         MockURLProtocol.handler = { request in
-            capturedBody = extractBody(from: request)
+            capturedBody = request.httpBody
             return MockURLProtocol.ok(json: [
                 "id": 1, "role": "human", "content": "ok",
                 "created_at": 1, "read_at": NSNull(), "reply_to_id": NSNull(),
@@ -4434,7 +4466,6 @@ final class Synapse_ChatTests: XCTestCase {
     /// `pruneStaleReplyTo` change touches the reply lifecycle.
     @MainActor
     func testSendMessageClearsReplyToAfterCapturingId() async throws {
-        throw XCTSkip("Skipped: URLProtocol body capture crashes in CI")
         let api = makeMockAPI()
         api.keychain.save(token: "jwt-test")
 
@@ -4442,7 +4473,7 @@ final class Synapse_ChatTests: XCTestCase {
         MockURLProtocol.handler = { request in
             let url = request.url!
             if request.url!.path.contains("/chat/send") {
-                if let body = extractBody(from: request) {
+                if let body = request.httpBody {
                     capturedReplyToId = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["reply_to_id"] as? Int
                 }
                 return MockURLProtocol.ok(
@@ -4472,11 +4503,8 @@ final class Synapse_ChatTests: XCTestCase {
 
         _ = await vm.sendMessage("reply")
 
-        // Body capture may fail in URLProtocol context; only assert if captured
-        if let capturedReplyToId = capturedReplyToId {
-            XCTAssertEqual(capturedReplyToId, 42,
-                           "sendMessage must forward the captured reply_to_id to the API")
-        }
+        XCTAssertEqual(capturedReplyToId, 42,
+                       "sendMessage must forward the captured reply_to_id to the API")
         XCTAssertNil(vm.replyTo,
                      "sendMessage must clear replyTo after the send completes")
     }
@@ -4589,7 +4617,6 @@ final class Synapse_ChatTests: XCTestCase {
     /// via PushManager, but never at the API layer. Verifies the
     /// request body is encoded correctly and the endpoint is forwarded.
     func testSubscribePushSendsEndpointAndKeys() async throws {
-        throw XCTSkip("Skipped: URLProtocol body capture crashes in CI")
         let api = makeMockAPI()
         api.keychain.save(token: "jwt-test")
 
@@ -4600,7 +4627,7 @@ final class Synapse_ChatTests: XCTestCase {
             let url = request.url!
             capturedMethod = request.httpMethod
             capturedPath = url.path
-            if let body = extractBody(from: request) {
+            if let body = request.httpBody {
                 capturedBody = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
             }
             return MockURLProtocol.ok(json: ["status": "ok"], for: url)
@@ -4613,17 +4640,15 @@ final class Synapse_ChatTests: XCTestCase {
 
         XCTAssertEqual(capturedMethod, "POST")
         XCTAssertTrue(capturedPath?.contains("/push/subscribe") == true)
-        if let body = capturedBody {
-            XCTAssertEqual(body["endpoint"] as? String, "apns://abc123")
-            let keys = try XCTUnwrap(body["keys"] as? [String: Any])
-            XCTAssertEqual(keys["p256dh"] as? String, "pkey")
-            XCTAssertEqual(keys["auth"] as? String, "akey")
-        }
+        let body = try XCTUnwrap(capturedBody)
+        XCTAssertEqual(body["endpoint"] as? String, "apns://abc123")
+        let keys = try XCTUnwrap(body["keys"] as? [String: Any])
+        XCTAssertEqual(keys["p256dh"] as? String, "pkey")
+        XCTAssertEqual(keys["auth"] as? String, "akey")
     }
 
     /// `unsubscribePush(endpoint:)` has no direct test coverage.
     func testUnsubscribePushSendsEndpointInBody() async throws {
-        throw XCTSkip("Skipped: URLProtocol body capture crashes in CI")
         let api = makeMockAPI()
         api.keychain.save(token: "jwt-test")
 
@@ -4634,7 +4659,7 @@ final class Synapse_ChatTests: XCTestCase {
             let url = request.url!
             capturedMethod = request.httpMethod
             capturedPath = url.path
-            if let body = extractBody(from: request) {
+            if let body = request.httpBody {
                 capturedBody = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
             }
             return MockURLProtocol.ok(json: ["status": "ok"], for: url)
@@ -4644,9 +4669,8 @@ final class Synapse_ChatTests: XCTestCase {
 
         XCTAssertEqual(capturedMethod, "POST")
         XCTAssertTrue(capturedPath?.contains("/push/unsubscribe") == true)
-        if let body = capturedBody {
-            XCTAssertEqual(body["endpoint"] as? String, "apns://abc123")
-        }
+        let body = try XCTUnwrap(capturedBody)
+        XCTAssertEqual(body["endpoint"] as? String, "apns://abc123")
     }
 
     /// `getChatHistory(sinceId:limit:)` was tested only for URL
@@ -5349,7 +5373,6 @@ final class Synapse_ChatTests: XCTestCase {
     /// would silently drop the tail of a long paste.
     @MainActor
     func testSendMessageWithVeryLongContent() async throws {
-        throw XCTSkip("Skipped: URLProtocol body capture crashes in CI")
         let api = makeMockAPI()
         api.keychain.save(token: "jwt-test")
 
@@ -5358,7 +5381,7 @@ final class Synapse_ChatTests: XCTestCase {
         MockURLProtocol.handler = { request in
             let url = request.url!
             if request.url!.path.contains("/chat/send") {
-                if let body = extractBody(from: request),
+                if let body = request.httpBody,
                    let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
                     capturedContent = json["content"] as? String
                 }
@@ -5386,10 +5409,8 @@ final class Synapse_ChatTests: XCTestCase {
         let vm = ChatViewModel(api: api)
         let result = await vm.sendMessage(longContent)
         XCTAssertTrue(result, "sendMessage should accept very long content")
-        if let capturedContent = capturedContent {
-            XCTAssertEqual(capturedContent.count, 10_000,
-                           "The full 10k-char content must reach the server untruncated")
-        }
+        XCTAssertEqual(capturedContent?.count, 10_000,
+                       "The full 10k-char content must reach the server untruncated")
         XCTAssertTrue(vm.messages.contains(where: { $0.content.count == 10_000 }),
                       "The appended message must preserve the full content")
     }
@@ -5400,7 +5421,6 @@ final class Synapse_ChatTests: XCTestCase {
     /// these characters must survive the round-trip intact.
     @MainActor
     func testSendMessageWithSpecialCharacters() async throws {
-        throw XCTSkip("Skipped: URLProtocol body capture crashes in CI")
         let api = makeMockAPI()
         api.keychain.save(token: "jwt-test")
 
@@ -5418,7 +5438,7 @@ final class Synapse_ChatTests: XCTestCase {
         MockURLProtocol.handler = { request in
             let url = request.url!
             if request.url!.path.contains("/chat/send") {
-                if let body = extractBody(from: request),
+                if let body = request.httpBody,
                    let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
                     capturedContent = json["content"] as? String
                 }
@@ -5446,10 +5466,8 @@ final class Synapse_ChatTests: XCTestCase {
         let vm = ChatViewModel(api: api)
         let result = await vm.sendMessage(specialContent)
         XCTAssertTrue(result, "sendMessage should accept special-character content")
-        if let capturedContent = capturedContent {
-            XCTAssertEqual(capturedContent, specialContent,
-                           "Special characters must survive the JSON encode/decode round-trip intact")
-        }
+        XCTAssertEqual(capturedContent, specialContent,
+                       "Special characters must survive the JSON encode/decode round-trip intact")
         XCTAssertTrue(vm.messages.contains(where: { $0.content == specialContent }),
                       "The appended message must preserve the special characters")
     }
@@ -5459,7 +5477,6 @@ final class Synapse_ChatTests: XCTestCase {
     /// JSONEncoder handles escaping, so callers shouldn't pre-escape.
     @MainActor
     func testSendMessageWithJSONLikeContentIsNotDoubleEscaped() async throws {
-        throw XCTSkip("Skipped: URLProtocol body capture crashes in CI")
         let api = makeMockAPI()
         api.keychain.save(token: "jwt-test")
 
@@ -5468,7 +5485,7 @@ final class Synapse_ChatTests: XCTestCase {
         MockURLProtocol.handler = { request in
             let url = request.url!
             if request.url!.path.contains("/chat/send") {
-                if let body = extractBody(from: request),
+                if let body = request.httpBody,
                    let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
                     capturedContent = json["content"] as? String
                 }
@@ -5495,10 +5512,8 @@ final class Synapse_ChatTests: XCTestCase {
 
         let vm = ChatViewModel(api: api)
         _ = await vm.sendMessage(jsonLikeContent)
-        if let capturedContent = capturedContent {
-            XCTAssertEqual(capturedContent, jsonLikeContent,
-                           "JSON-like content must be passed verbatim (JSONEncoder handles escaping)")
-        }
+        XCTAssertEqual(capturedContent, jsonLikeContent,
+                       "JSON-like content must be passed verbatim (JSONEncoder handles escaping)")
     }
 
     // --- ChatViewModel.refreshUnread / refreshStatus: error paths ---
