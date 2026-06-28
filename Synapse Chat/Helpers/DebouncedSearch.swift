@@ -39,7 +39,11 @@ final class DebouncedSearch: ObservableObject {
     private var task: Task<Void, Never>?
 
     init(delay: TimeInterval = 0.4) {
-        self.delay = delay
+        // Clamp negative delays to 0 — `UInt64(negative)` would
+        // otherwise trap at runtime inside `Task.sleep` (see the
+        // `schedule(_:)` body). A negative delay is meaningless for
+        // a debounce, so we coerce it to "fire immediately".
+        self.delay = max(0, delay)
     }
 
     /// Schedules a new query. Cancels any previously scheduled
@@ -50,6 +54,9 @@ final class DebouncedSearch: ObservableObject {
         task = Task { [weak self] in
             guard let self = self else { return }
             do {
+                // `self.delay` is guaranteed ≥ 0 by `init`, so the
+                // `UInt64` conversion can never trap on a negative
+                // Double (which would otherwise crash the process).
                 try await Task.sleep(nanoseconds: UInt64(self.delay * 1_000_000_000))
             } catch {
                 // Cancelled — a newer schedule() call superseded us.
@@ -67,7 +74,20 @@ final class DebouncedSearch: ObservableObject {
         debouncedQuery = ""
     }
 
-    nonisolated deinit {
+    /// `deinit` is intentionally NOT `nonisolated`: under
+    /// `SWIFT_APPROACHABLE_CONCURRENCY = YES` + `SWIFT_DEFAULT_ACTOR_ISOLATION
+    /// = MainActor`, SE-0371 (Isolated synchronous deinit) makes the
+    /// deinit run on the MainActor when the last reference is released
+    /// from any thread. This is REQUIRED here because `task` is a
+    /// MainActor-isolated stored property — accessing it from a
+    /// `nonisolated` deinit would be a data race (the MainActor could
+    /// be concurrently writing to `task` in `schedule(_:)` or
+    /// `reset()`). Marking this deinit `nonisolated` (as it previously
+    /// was) opts OUT of that safety and reintroduces the race.
+    deinit {
+        // `Task.cancel()` is itself thread-safe, but reading the
+        // `task` property is not — so we still need the MainActor
+        // isolation provided by the (default) isolated deinit.
         task?.cancel()
     }
 }

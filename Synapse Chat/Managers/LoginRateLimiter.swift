@@ -27,6 +27,24 @@
 //  `LoginView.submit()` which is already on MainActor, and because
 //  UserDefaults reads/writes from a nonisolated context can race.
 //
+//  Clock-source hardening
+//  ----------------------
+//  The cooldown is computed against `ProcessInfo.processInfo.systemUptime`
+//  (a monotonic, boot-relative clock) — NOT against `Date()`. The wall
+//  clock can be rolled forward by the user (or by an NTP sync), which
+//  would let an attacker skip the cooldown by setting the device clock
+//  ahead five minutes. The monotonic clock is immune to that attack.
+//
+//  Email-normalisation hardening
+//  -----------------------------
+//  The storage key is derived from a normalised form of the email:
+//  lowercased, trimmed, AND with any `+suffix` stripped from the
+//  local part. Without stripping `+suffix`, an attacker (or a user
+//  with sticky fingers) can rotate through `alice+1@…`, `alice+2@…`,
+//  `alice+3@…` and get a fresh rate-limit budget for each tag —
+//  defeating the per-email protection. All of those addresses
+//  deliver to the same inbox, so they should share a budget.
+//
 
 import Foundation
 
@@ -47,11 +65,24 @@ final class LoginRateLimiter {
 
     /// Returns the remaining cooldown in seconds for `email`.
     /// Returns 0 if no cooldown is active.
+    ///
+    /// Computed against the monotonic system uptime clock — see the
+    /// class-level "Clock-source hardening" doc comment.
     func cooldownRemaining(for email: String) -> TimeInterval {
         guard let record = loadRecord(for: email) else { return 0 }
         let cooldown = cooldownDuration(for: record.failedAttempts)
         guard cooldown > 0 else { return 0 }
-        let elapsed = Date().timeIntervalSince(record.lastFailedAt)
+        // `systemUptime` is monotonic — it cannot go backwards and
+        // is immune to user clock changes. We capture it once and
+        // use it for both the persistence (in `recordFailure`) and
+        // the elapsed calculation here, so the two stay consistent.
+        let now = ProcessInfo.processInfo.systemUptime
+        let elapsed = now - record.lastFailedUptime
+        // Defensive: if `elapsed` is somehow negative (shouldn't be
+        // possible with a monotonic clock, but a corrupted record
+        // could do it), treat the cooldown as fully elapsed rather
+        // than infinitely long.
+        if elapsed < 0 { return 0 }
         let remaining = cooldown - elapsed
         return max(0, remaining)
     }
@@ -59,9 +90,12 @@ final class LoginRateLimiter {
     /// Records a failed login attempt for `email`, incrementing the
     /// counter and updating the timestamp.
     func recordFailure(email: String) {
-        var record = loadRecord(for: email) ?? AttemptRecord(failedAttempts: 0, lastFailedAt: Date())
+        var record = loadRecord(for: email) ?? AttemptRecord(
+            failedAttempts: 0,
+            lastFailedUptime: ProcessInfo.processInfo.systemUptime
+        )
         record.failedAttempts += 1
-        record.lastFailedAt = Date()
+        record.lastFailedUptime = ProcessInfo.processInfo.systemUptime
         saveRecord(record, for: email)
     }
 
@@ -108,24 +142,56 @@ final class LoginRateLimiter {
     // MARK: - Persistence
 
     /// Persistence record for a single email's attempt history.
+    ///
+    /// `lastFailedUptime` is captured from `ProcessInfo.processInfo.systemUptime`
+    /// — a monotonic, boot-relative clock that is immune to user clock
+    /// changes. This is what prevents the cooldown from being bypassed
+    /// by rolling the device clock forward.
     private struct AttemptRecord: Codable {
         var failedAttempts: Int
-        var lastFailedAt: Date
+        var lastFailedUptime: TimeInterval
     }
 
-    /// Hashes the email to a stable UserDefaults key. We hash (not
-    /// encrypt) because:
-    /// 1. The key is just an identifier, not secret data.
-    /// 2. Hashing avoids storing the email in plain text in
-    ///    UserDefaults (which is readable on a jailbroken device).
-    /// 3. SHA-256 via CryptoKit is deterministic and collision-free
-    ///    for practical purposes.
+    /// Normalises the email for storage-key derivation. Lowercases,
+    /// trims whitespace, AND strips `+suffix` from the local part.
+    ///
+    /// Stripping `+suffix` is critical: `alice+spam@example.com` and
+    /// `alice@example.com` deliver to the same inbox, so they must
+    /// share a rate-limit budget. Without this normalisation, an
+    /// attacker could rotate through `alice+1`, `alice+2`, … and get
+    /// a fresh budget for each tag — defeating the per-email
+    /// protection entirely.
+    ///
+    /// We also normalise Unicode to NFC so visually-identical
+    /// addresses (e.g. `café@example.com` in NFD vs NFC form) hash
+    /// to the same key.
     private nonisolated func storageKey(for email: String) -> String {
-        // Simple hash (not cryptographically strong, but sufficient for
-        // a UserDefaults key — we're not protecting secrets here).
-        // Using a simple FNV-1a variant to avoid importing CryptoKit
-        // for a non-security-critical key.
-        let normalized = email.lowercased().trimmingCharacters(in: .whitespaces)
+        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+        // Normalise to NFC so combining-character sequences hash
+        // consistently.
+        let nfc = lower.precomposedStringWithCanonicalMapping
+
+        // Strip `+suffix` from the local part. If there's no `@`,
+        // (malformed email) we leave the string untouched — the
+        // server will reject it anyway, and we don't want to
+        // accidentally merge two malformed addresses into one
+        // budget.
+        var normalized = nfc
+        if let atIndex = nfc.firstIndex(of: "@") {
+            let localPart = nfc[..<atIndex]
+            let domain = nfc[atIndex...]
+            if let plusIndex = localPart.firstIndex(of: "+") {
+                let stripped = localPart[..<plusIndex]
+                normalized = stripped + domain
+            }
+        }
+
+        // FNV-1a hash. Not cryptographically strong, but sufficient
+        // for a UserDefaults key — we're not protecting secrets, just
+        // avoiding storing the email in plain text on a jailbroken
+        // device. SHA-256 would be overkill here (and would require
+        // importing CryptoKit for no security benefit).
         var hash: UInt64 = 0xcbf29ce484222325
         for byte in normalized.utf8 {
             hash ^= UInt64(byte)
@@ -156,19 +222,30 @@ final class LoginRateLimiter {
 
     // MARK: - Formatting
 
-    /// Formats a duration as "Xs", "Xm Ys", or "Xh Ym".
+    /// Formats a duration as a localised "Xs", "Xm Ys", or "Xh Ym"
+    /// string. The unit suffixes are looked up via NSLocalizedString
+    /// so the cooldown message reads naturally in every supported
+    /// language — previously the suffix was always English ("s",
+    /// "m", "h") even when the surrounding template was translated,
+    /// producing strings like "Bitte warten Sie 30s ab" in German.
     private func formatDuration(_ seconds: TimeInterval) -> String {
         let total = Int(seconds.rounded(.up))
         if total < 60 {
-            return "\(total)s"
+            return String(format: NSLocalizedString("login.rate_limited.duration_seconds", comment: ""), total)
         }
         if total < 3600 {
             let minutes = total / 60
             let secs = total % 60
-            return secs > 0 ? "\(minutes)m \(secs)s" : "\(minutes)m"
+            if secs > 0 {
+                return String(format: NSLocalizedString("login.rate_limited.duration_minutes_seconds", comment: ""), minutes, secs)
+            }
+            return String(format: NSLocalizedString("login.rate_limited.duration_minutes", comment: ""), minutes)
         }
         let hours = total / 3600
         let minutes = (total % 3600) / 60
-        return minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h"
+        if minutes > 0 {
+            return String(format: NSLocalizedString("login.rate_limited.duration_hours_minutes", comment: ""), hours, minutes)
+        }
+        return String(format: NSLocalizedString("login.rate_limited.duration_hours", comment: ""), hours)
     }
 }

@@ -51,7 +51,9 @@ Eigenschaften im Überblick:
   Datei).
 - ↩️ Antworten/Zitate auf konkrete Nachrichten per Long-Press.
 - 🔔 Push-Benachrichtigungen via APNs mit Inline-Reply vom
-  Sperrbildschirm.
+  Sperrbildschirm (iOS, iPadOS, macOS – tvOS unterstützt keine APNs-
+  Push-Notifications an Dritt-Apps, siehe `documentation/architecture.md`
+  Abschnitt Multi-Plattform).
 - 🟢 Online-Präsenz und „Zuletzt gesehen"-Zeitstempel.
 - 📜 Scrollbare Nachrichten-Historie mit Pull-to-Refresh.
 - 👁️ In-App-Dateivorschau (QuickLook auf iOS, Standard-Viewer auf macOS).
@@ -93,14 +95,18 @@ Account erforderlich; ein kostenloser Account reicht für lokale Gerätetests.
 Synapse Chat folgt dem **MVVM (Model–View–ViewModel)**-Pattern mit einer
 dünnen Service-Schicht für Netzwerk und Persistenz. Views sind reine
 SwiftUI-Komponenten ohne Business-Logik, ViewModels sind `@MainActor`-
-Observable-Objekte, die UI-State halten, und Services sind `Sendable`-Klassen
-für Networking und Keychain-Zugriff. Modelle sind einfache `Codable`-Structs.
+Observable-Objekte, die UI-State halten, und Services sind entweder
+`Sendable`-Klassen (für Netzwerk und Keychain-Zugriff) oder
+`@MainActor`-Klassen (für UI-verbundene Services wie `PushManager`,
+`FileDownloadManager`, `LoginRateLimiter`). Modelle sind einfache
+`Codable`-Structs.
 
 ```text
 ┌─────────────────────────────────────────────────────────────┐
 │                        SwiftUI Views                        │
-│  LoginView · ChatView · MessageBubble · SettingsView ·      │
-│   MemoryBrowserView · FilePreviewView                       │
+│  LoginView · RegisterView · ChatView · MessageBubble ·     │
+│   SettingsView · MemoryBrowserView · MindManagementView ·    │
+│   FilePreviewView · StatusLEDView                            │
 └──────────────────────┬──────────────────────────────────────┘
                        │ beobachtet
 ┌──────────────────────▼──────────────────────────────────────┐
@@ -111,7 +117,7 @@ für Networking und Keychain-Zugriff. Modelle sind einfache `Codable`-Structs.
 ┌──────────────────────▼──────────────────────────────────────┐
 │             Services (Sendable / @MainActor)                 │
 │  SynapseAPI · PushManager · FileDownloadManager ·            │
-│  KeychainHelper · LoginRateLimiter · DebouncedSearch         │
+│  KeychainHelper · LoginRateLimiter                           │
 └──────────────────────┬──────────────────────────────────────┘
                        │ HTTPS
 ┌──────────────────────▼──────────────────────────────────────┐
@@ -120,11 +126,20 @@ für Networking und Keychain-Zugriff. Modelle sind einfache `Codable`-Structs.
 └─────────────────────────────────────────────────────────────┘
 ```
 
+`Sendable`-Services (`SynapseAPI`, `KeychainHelper`) sind explizit
+`Sendable` mit `nonisolated`-Methoden und können aus jedem Actor-Kontext
+aufgerufen werden. `@MainActor`-Services (`PushManager`,
+`FileDownloadManager`, `LoginRateLimiter`) sind an den MainActor
+gebunden, weil sie direkt an SwiftUI-Views binden. View-Helfer wie
+`DebouncedSearch`, `LanguageManager`, `ActiveMindStore` und
+`PlatformColors` liegen in `Helpers/` und sind keine Services im
+obigen Sinn.
+
 | Schicht    | Verantwortung                                                |
 |------------|--------------------------------------------------------------|
 | **View**   | Pure SwiftUI-Views, keine Business-Logik.                   |
 | **ViewModel** | `@MainActor`-Observable-Objekte für UI-State.            |
-| **Service** | `Sendable`-Networking & Persistenz (URLSession + Keychain).|
+| **Service** | `Sendable` (Netzwerk/Persistenz) oder `@MainActor` (UI-Verbund).|
 | **Model**  | Plain `Codable`-Structs (`UserInfo`, `ChatMessage` etc.).   |
 
 Wichtige Dateien sind `Synapse_ChatApp.swift` (App-Entry-Point,
@@ -162,7 +177,10 @@ open "Synapse Chat.xcodeproj"
 1. Target **Synapse Chat** auswählen.
 2. Tab **Signing & Capabilities** öffnen.
 3. **Team** auswählen.
-4. **Bundle Identifier** setzen (z. B. `zone.schaefer.synapse-chat`).
+4. **Bundle Identifier** übernehmen — der projektseitig vorgegebene
+   Wert ist `de.schaefer-services.Synapse-Chat` und muss für
+   App-Store-Uploads exakt so bleiben (App Store Connect lehnt
+   abweichende Bundle-IDs mit derselben App-ID ab).
 5. **Automatically manage signing** aktivieren.
 
 ### Server-URL konfigurieren (optional)
@@ -308,8 +326,10 @@ Job mit einer detaillierten Fehlermeldung und Handlungsanleitung ab (Commit
 
 ### TestFlight (Beta)
 
-1. `MARKETING_VERSION` und `CURRENT_PROJECT_VERSION` in `project.pbxproj`
-   anpassen (passen automatisch zur `VERSION`-Datei).
+1. `MARKETING_VERSION` in `project.pbxproj` (alle Targets, Debug + Release)
+   und in der `VERSION`-Datei auf denselben Wert setzen. Die CI
+   inkrementiert `CURRENT_PROJECT_VERSION` automatisch aus dem Git-Commit-
+   Count + Offset 100, sodass kein manueller Eingriff nötig ist.
 2. Commit + Push nach `main` (CI triggert Beta-Upload).
 3. Testnotizen in App Store Connect → TestFlight hinterlegen.
 4. An interne und externe Tester verteilen.
@@ -342,22 +362,23 @@ synapse-chat/
 │   ├── ContentView.swift              # Root-View
 │   ├── SynapseAppDelegate.swift       # APNs-Token-Delivery
 │   ├── Info.plist
-│   ├── Synapse_Chat.entitlements
-│   ├── Helpers/                       # PlatformColors, LanguageCatalog, DebouncedSearch
+│   ├── Synapse_Chat.entitlements      # APNs-Environment (referenziert via CODE_SIGN_ENTITLEMENTS)
+│   ├── PrivacyInfo.xcprivacy         # Apple Privacy Manifest (Required-Reason APIs)
+│   ├── Helpers/                       # PlatformColors, LanguageCatalog, LanguageManager, ActiveMindStore, DebouncedSearch
 │   ├── Managers/                      # AuthManager, PushManager, FileDownloadManager, LoginRateLimiter
 │   ├── Models/                        # ChatMessage, ChatFile, UserInfo, MemoryEntry, Mind, …
 │   ├── Network/                       # SynapseAPI, KeychainHelper, UITestMockURLProtocol
 │   ├── ViewModels/                    # ChatViewModel, SettingsViewModel
-│   ├── Views/                         # LoginView, ChatView, MessageBubbleView, …
+│   ├── Views/                         # LoginView, RegisterView, ChatView, MessageBubbleView, MemoryBrowserView, MindManagementView, FilePreviewView, StatusLEDView, SettingsView
 │   ├── Resources/                     # 20 .lproj/Localizable.strings
 │   └── Assets.xcassets/
 ├── Synapse ChatTests/                 # Unit-Tests
 ├── Synapse ChatUITests/               # UI-Tests
 ├── documentation/
 │   ├── user-guide.md
-│   ├── architecture.md                # neu in diesem Commit
-│   ├── deployment.md                  # neu in diesem Commit
-│   ├── development.md                 # neu in diesem Commit
+│   ├── architecture.md
+│   ├── deployment.md
+│   ├── development.md
 │   └── aso/                           # App Store Optimization (nicht anfassen)
 ├── README.md                          # diese Datei
 └── VERSION                            # 1.0.0

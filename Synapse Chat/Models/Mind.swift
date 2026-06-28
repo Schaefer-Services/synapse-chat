@@ -61,7 +61,20 @@ nonisolated struct CreateMindResponse: Decodable {
 }
 
 /// Response from GET /minds — a paginated list.
+///
+/// `minds` and `count` are decoded defensively: if the backend ever
+/// omits either key or returns `null`, we fall back to `[]` / `0`
+/// respectively. This mirrors the resilience already applied to
+/// `MemoryListResponse` and prevents a single missing field from
+/// breaking the entire `listMinds()` flow (which would otherwise
+/// surface as a generic `.decoding` error to the user).
 nonisolated struct ListMindsResponse: Decodable {
     let minds: [Mind]
     let count: Int
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        minds = try container.decodeIfPresent([Mind].self, forKey: .minds) ?? []
+        count = try container.decodeIfPresent(Int.self, forKey: .count) ?? 0
+    }
 }

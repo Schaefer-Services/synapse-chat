@@ -18,7 +18,7 @@
 //  GET  /chat/history?since=ID&limit -> getChatHistory(sinceId:limit:)
 //  POST /chat/send                   -> sendMessage(content:replyToId:)
 //  POST /chat/upload                 -> sendMessageWithFiles(text:files:replyToId:)
-//  GET  /chat/history?since=0        -> pollMessages()  (convenience)
+//  GET  /chat/history?limit=50       -> pollMessages()  (convenience wrapper)
 //  GET  /chat/status                 -> getChatStatus()
 //  GET  /chat/unread                 -> getUnreadCount()
 //  GET  /chat/file/:id               -> downloadFile(id:)
@@ -35,10 +35,17 @@
 //    iOS user. /chat/unread is the closest lightweight JWT-protected
 //    endpoint that doubles as a token validity probe.
 //  - `pollMessages()` is a no-arg convenience that returns the latest
-//    50 messages. For incremental polling, use
-//    `getChatHistory(sinceId:limit:)` with the last known message id.
-//  - `getMemoryStats()` requires a Mind Key, not a JWT. It will throw
-//    `.unauthorized` when called with only a JWT.
+//    50 messages (`GET /chat/history?limit=50`). For incremental
+//    polling, use `getChatHistory(sinceId:limit:)` with the last
+//    known message id — `pollMessages()` re-downloads the same 50
+//    messages every call and is intended only for tests.
+//  - `getMemoryStats()`, `listMemories()`, and `searchMemories()`
+//    require a Mind Key, not a JWT. They send the Mind Key as the
+//    Bearer token via `makeMemoryRequest()` (the JWT is NOT sent),
+//    so an expired JWT cannot cause them to fail. They throw
+//    `.notAuthenticated` if no Mind Key is configured, and
+//    `.mindKeyInvalid` if the server rejects the configured Mind Key.
+//    Neither error requires re-login via JWT.
 //
 //  Concurrency
 //  -----------
@@ -62,6 +69,17 @@
 //
 
 import Foundation
+import OSLog
+
+// MARK: - Logger
+
+/// Process-wide `Logger` for the SynapseAPI network layer. Used for
+/// RELEASE-build error logging (DEBUG builds use `print` so test
+/// output is captured by XCTest). Subsystem matches the bundle
+/// identifier prefix so logs group correctly in Console.app.
+private extension Logger {
+    static let api = Logger(subsystem: "de.schaefer-services.Synapse-Chat", category: "SynapseAPI")
+}
 
 // MARK: - SynapseAPIError
 
@@ -72,8 +90,15 @@ nonisolated enum SynapseAPIError: LocalizedError, Equatable, Sendable {
     case invalidCredentials
     /// 409 from /register — email already in use.
     case emailExists
-    /// 401 from any other endpoint — token expired or revoked.
+    /// 401 from any JWT-protected endpoint — JWT expired or revoked.
+    /// Caller should clear credentials and show login UI.
     case unauthorized
+    /// 401 from a `/memory/*` endpoint — Mind Key is missing, expired,
+    /// revoked, or wrong. Distinct from `.unauthorized` (JWT problem)
+    /// so callers can show "Mind Key invalid" instead of forcing a
+    /// full re-login. `requiresReauth` is `false` for this case —
+    /// the JWT may still be perfectly valid.
+    case mindKeyInvalid
     /// 404 — resource (file, message) not found.
     case notFound
     /// 429 — client has been rate-limited.
@@ -83,6 +108,10 @@ nonisolated enum SynapseAPIError: LocalizedError, Equatable, Sendable {
     case fileTooLarge
     /// Response was not valid HTTP or had no body where one was expected.
     case invalidResponse
+    /// The request URL could not be constructed (e.g. malformed path
+    /// or invalid percent-encoding). Distinct from `.invalidResponse`
+    /// which is about the *response*, not the request URL.
+    case invalidURL
     /// Any other non-2xx status code.
     case httpError(Int)
     /// `URLError` or similar transport-level failure (offline, DNS, TLS, …).
@@ -96,10 +125,12 @@ nonisolated enum SynapseAPIError: LocalizedError, Equatable, Sendable {
         case .invalidCredentials:  return NSLocalizedString("api.error.invalid_credentials", comment: "")
         case .emailExists:         return NSLocalizedString("api.error.email_exists", comment: "")
         case .unauthorized:        return NSLocalizedString("api.error.unauthorized", comment: "")
+        case .mindKeyInvalid:      return NSLocalizedString("api.error.mind_key_invalid", comment: "")
         case .notFound:            return NSLocalizedString("api.error.not_found", comment: "")
         case .rateLimited:         return NSLocalizedString("api.error.rate_limited", comment: "")
         case .fileTooLarge:        return String(format: NSLocalizedString("api.error.file_too_large", comment: ""), SynapseAPI.maxAttachmentMB)
         case .invalidResponse:     return NSLocalizedString("api.error.invalid_response", comment: "")
+        case .invalidURL:          return NSLocalizedString("api.error.invalid_url", comment: "")
         case .httpError(let code): return String(format: NSLocalizedString("api.error.http_error", comment: ""), code)
         case .network(let msg):    return String(format: NSLocalizedString("api.error.network", comment: ""), msg)
         case .decoding(let msg):   return String(format: NSLocalizedString("api.error.decoding", comment: ""), msg)
@@ -111,6 +142,10 @@ nonisolated enum SynapseAPIError: LocalizedError, Equatable, Sendable {
         switch self {
         case .notAuthenticated, .invalidCredentials, .unauthorized:
             return true
+        case .mindKeyInvalid:
+            // The JWT may still be valid; only the Mind Key is bad.
+            // User should re-create or re-select a Mind, not re-login.
+            return false
         default:
             return false
         }
@@ -187,12 +222,27 @@ final class SynapseAPI: Sendable {
     ///      concurrent reads.
     /// `nonisolated(unsafe)` is the explicit Swift annotation that
     /// asserts "I have verified this access pattern is race-free".
+    ///
+    /// The setter is `internal` (not `public`) and only available in
+    /// DEBUG builds. This prevents production code from accidentally
+    /// swapping the URLSession mid-flight — which would race with
+    /// concurrent reads and break the `nonisolated(unsafe)` invariant.
+    /// UI tests set it via `setDefaultSessionForUITests(_:)` from
+    /// `Synapse_ChatApp.init()`.
     private nonisolated(unsafe) static var _defaultSession: URLSession = .shared
 
-    nonisolated static var defaultSession: URLSession {
-        get { _defaultSession }
-        set { _defaultSession = newValue }
+    nonisolated static var defaultSession: URLSession { _defaultSession }
+
+    #if DEBUG
+    /// Replaces the default `URLSession` used by all
+    /// subsequently-constructed `SynapseAPI` instances. Used ONLY by
+    /// UI tests to inject `UITestMockURLProtocol`. Must be called
+    /// synchronously at app launch, before any `SynapseAPI` instance
+    /// is constructed, to preserve the `nonisolated(unsafe)` invariant.
+    internal nonisolated static func setDefaultSessionForUITests(_ session: URLSession) {
+        _defaultSession = session
     }
+    #endif
 
     private nonisolated let decoder: JSONDecoder = {
         let d = JSONDecoder()
@@ -446,24 +496,30 @@ final class SynapseAPI: Sendable {
     ///
     /// WARNING: this endpoint requires a Mind Key, not a JWT. The iOS
     /// app's primary auth is JWT, so this method will throw
-    /// `.unauthorized` unless a Mind Key has been configured out-of-band.
+    /// `.notAuthenticated` if no Mind Key has been configured, or
+    /// `.mindKeyInvalid` if the server rejects the configured Mind Key
+    /// (e.g. the Mind was deleted server-side). Neither case requires
+    /// the user to re-login via JWT — only to re-select or re-create a
+    /// Mind.
     nonisolated func getMemoryStats() async throws -> MemoryStats {
         let path = memoryPath("/memory/stats")
         let req = try makeMemoryRequest(path: path, method: "GET")
-        return try await perform(req)
+        return try await performMemory(req)
     }
 
     // MARK: - Memory browsing (Bug B.5 — Power-User feature)
 
     /// The Mind Key used for `/memory/*` endpoints that require it.
-    /// When set, it's sent as `?key=<mindKey>` query parameter on every
-    /// memory request (the backend also accepts it as a Bearer token,
-    /// but the query form is simpler and avoids clobbering the JWT auth
-    /// header).
+    /// When set, it's sent as the Bearer token (see
+    /// `makeMemoryRequest`) AND as a `?key=` query parameter (see
+    /// `memoryPath`). The backend's `requireMindOrUser()` accepts
+    /// either form, but the Bearer form takes precedence on the
+    /// server side — so we always send both for defence in depth.
     ///
-    /// Stored in a separate KeychainHelper instance from the JWT so both
-    /// can coexist. `nil` means no Mind Key is configured — memory
-    /// endpoints that require one will return `.unauthorized`.
+    /// Stored in a separate KeychainHelper instance from the JWT so
+    /// both can coexist. `nil` means no Mind Key is configured;
+    /// memory endpoints will then throw `.notAuthenticated` (from
+    /// `makeMemoryRequest`) before any network call is made.
     nonisolated private let mindKeychain: KeychainHelper
 
     /// Convenience: the currently stored Mind Key, or `nil`.
@@ -484,10 +540,28 @@ final class SynapseAPI: Sendable {
 
     /// Builds a memory-endpoint path with the Mind Key appended as a
     /// `?key=` query parameter if one is configured.
+    ///
+    /// The Mind Key is **percent-encoded** before interpolation. The
+    /// Synapse backend issues keys that are URL-safe in practice, but
+    /// nothing in the contract forbids characters like `&`, `=`, `+`,
+    /// `#`, `%`, or space — any of which would corrupt the query string
+    /// (parameter injection, fragment truncation, or `URLComponents.url`
+    /// returning `nil`). We use a strict character set that escapes all
+    /// reserved query sub-delims, ensuring the key can only ever be
+    /// parsed as a single `key=<value>` pair on the server side.
     private nonisolated func memoryPath(_ basePath: String, extraQuery: String? = nil) -> String {
         var parts: [String] = []
         if let mk = mindKey, !mk.isEmpty {
-            parts.append("key=\(mk)")
+            // `.urlQueryAllowed` is designed for an *entire* query
+            // string, so it leaves `&`, `=`, `+`, `#`, `%` unescaped
+            // (they're legal as separators there). For a single query
+            // *value* we must additionally escape those characters.
+            // Removing them from the allowed set forces
+            // `addingPercentEncoding` to escape them.
+            var allowed = CharacterSet.urlQueryAllowed
+            allowed.remove(charactersIn: "&=?#/+%")
+            let encoded = mk.addingPercentEncoding(withAllowedCharacters: allowed) ?? mk
+            parts.append("key=\(encoded)")
         }
         if let extra = extraQuery {
             parts.append(extra)
@@ -516,34 +590,55 @@ final class SynapseAPI: Sendable {
         let query = "limit=\(limit)&offset=\(offset)"
         let path = memoryPath("/memory", extraQuery: query)
         let req = try makeMemoryRequest(path: path, method: "GET")
-        let resp: MemoryListResponse = try await perform(req)
+        let resp: MemoryListResponse = try await performMemory(req)
         return resp.memories
     }
 
     /// GET /memory/search?q=... — full-text search (FTS5).
     /// Requires a Mind Key.
+    ///
+    /// The search query is percent-encoded with a strict character set
+    /// that escapes `&`, `=`, `+`, `#`, `%` (all of which would
+    /// otherwise corrupt the query string). `.urlQueryAllowed` alone is
+    /// insufficient — it allows those characters through because it's
+    /// designed for an entire query string, not a single value.
     nonisolated func searchMemories(query: String) async throws -> [MemoryEntry] {
-        let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&=?#/+%")
+        let encoded = query.addingPercentEncoding(withAllowedCharacters: allowed) ?? query
         let path = memoryPath("/memory/search", extraQuery: "q=\(encoded)")
         let req = try makeMemoryRequest(path: path, method: "GET")
-        let resp: MemoryListResponse = try await perform(req)
+        let resp: MemoryListResponse = try await performMemory(req)
         return resp.memories
     }
 
     /// POST /memory/:id/verify — mark a memory as human-verified.
     /// JWT-only (no Mind Key needed for this endpoint).
+    ///
+    /// The `id` is percent-encoded into the URL path to defend against
+    /// path-injection: although the current backend uses URL-safe IDs
+    /// (UUIDs / slugs), a future schema change or a hostile server
+    /// response could include `/`, `?`, `#`, or `%` — which would
+    /// silently rewrite the request to a different endpoint.
+    /// `.urlPathAllowed` alone is insufficient because it permits `/`
+    /// (which would enable path-traversal), so we remove `/` from
+    /// the allowed set.
     @discardableResult
     nonisolated func verifyMemory(id: String) async throws -> MemoryEntry {
-        var req = try makeRequest(path: "/memory/\(id)/verify", method: "POST", authenticated: true)
+        let safeId = Self.encodePathSegment(id)
+        var req = try makeRequest(path: "/memory/\(safeId)/verify", method: "POST", authenticated: true)
         req.httpBody = Data()
         return try await perform(req)
     }
 
     /// POST /memory/:id/unverify — revoke human verification.
     /// JWT-only (no Mind Key needed for this endpoint).
+    ///
+    /// See `verifyMemory` for the rationale on percent-encoding `id`.
     @discardableResult
     nonisolated func unverifyMemory(id: String) async throws -> MemoryEntry {
-        var req = try makeRequest(path: "/memory/\(id)/unverify", method: "POST", authenticated: true)
+        let safeId = Self.encodePathSegment(id)
+        var req = try makeRequest(path: "/memory/\(safeId)/unverify", method: "POST", authenticated: true)
         req.httpBody = Data()
         return try await perform(req)
     }
@@ -578,8 +673,11 @@ final class SynapseAPI: Sendable {
 
     /// DELETE /minds/:id — deletes a Mind and all its memories.
     /// This is irreversible.
+    ///
+    /// See `verifyMemory` for the rationale on percent-encoding `id`.
     nonisolated func deleteMind(id: String) async throws {
-        let req = try makeRequest(path: "/minds/\(id)", method: "DELETE", authenticated: true)
+        let safeId = Self.encodePathSegment(id)
+        let req = try makeRequest(path: "/minds/\(safeId)", method: "DELETE", authenticated: true)
         _ = try await performRaw(req)
     }
 
@@ -637,7 +735,7 @@ final class SynapseAPI: Sendable {
         components.query = query
 
         guard let url = components.url else {
-            throw SynapseAPIError.invalidResponse
+            throw SynapseAPIError.invalidURL
         }
 
         var req = URLRequest(url: url)
@@ -689,6 +787,30 @@ final class SynapseAPI: Sendable {
         }
         req.setValue("Bearer \(mk)", forHTTPHeaderField: "Authorization")
         return req
+    }
+
+    /// Executes the request and decodes the JSON body into `T`,
+    /// remapping `.unauthorized` (which for a JWT endpoint would mean
+    /// "JWT expired") to `.mindKeyInvalid` for memory endpoints.
+    ///
+    /// Memory endpoints authenticate with the Mind Key as the Bearer
+    /// token (see `makeMemoryRequest`). A 401 from such an endpoint
+    /// therefore means the Mind Key itself is bad — not that the JWT
+    /// is expired. Without this remap, `requiresReauth` would be
+    /// `true` and the user would be kicked to the login screen even
+    /// though their JWT is still perfectly valid.
+    ///
+    /// `makeMemoryRequest` already throws `.notAuthenticated` *before*
+    /// the network call when no Mind Key is configured, so this method
+    /// only needs to remap the post-network `.unauthorized` case.
+    nonisolated private func performMemory<T: Decodable & Sendable>(_ request: URLRequest) async throws -> T {
+        do {
+            return try await perform(request)
+        } catch SynapseAPIError.unauthorized {
+            // The Mind Key was rejected (expired, revoked, or wrong Mind).
+            // This is NOT a JWT problem — don't trigger the re-login flow.
+            throw SynapseAPIError.mindKeyInvalid
+        }
     }
 
     /// Executes the request and decodes the JSON body into `T`.
@@ -756,11 +878,25 @@ final class SynapseAPI: Sendable {
             throw SynapseAPIError.rateLimited
         default:
             // Include a body snippet so operators can see why the
-            // server rejected the request. Logged via os_log in
-            // production builds; surfaced in errorDescription in DEBUG.
+            // server rejected the request. In DEBUG the snippet is
+            // printed to stdout; in RELEASE it is logged via os_log
+            // so it lands in Console.app / device logs without being
+            // surfaced to the end user (who shouldn't see raw server
+            // error bodies).
+            //
+            // TODO: consider carrying the snippet on `.httpError` itself
+            // (e.g. `case httpError(Int, String?)`) so callers can
+            // surface it in a debug overlay without parsing logs. That's
+            // a breaking change to the public Equatable enum and is
+            // tracked separately.
+            let snippet = bodySnippet()
             #if DEBUG
-            if let snippet = bodySnippet() {
+            if let snippet = snippet {
                 print("[SynapseAPI] HTTP \(http.statusCode) body: \(snippet)")
+            }
+            #else
+            if let snippet = snippet {
+                Logger.api.error("HTTP \(http.statusCode, privacy: .public) body: \(snippet, privacy: .public)")
             }
             #endif
             throw SynapseAPIError.httpError(http.statusCode)
@@ -776,6 +912,21 @@ final class SynapseAPI: Sendable {
     /// Negative values (which are never legitimate) are clamped to 0.
     nonisolated private func clamp(_ value: Int, upperBound: Int) -> Int {
         return min(max(value, 0), upperBound)
+    }
+
+    /// Percent-encodes a single URL path segment. Used for IDs that
+    /// come from the server (which we don't fully trust) before they're
+    /// interpolated into a path template like `/memory/<id>/verify`.
+    ///
+    /// `.urlPathAllowed` alone is insufficient because it permits `/`
+    /// (which would enable path-traversal: an ID like `../foo` would
+    /// escape the intended endpoint). We additionally remove `/`,
+    /// `?`, and `#` to ensure the segment can never be misinterpreted
+    /// as multiple segments or as a query/fragment separator.
+    nonisolated private static func encodePathSegment(_ segment: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#")
+        return segment.addingPercentEncoding(withAllowedCharacters: allowed) ?? segment
     }
 }
 
@@ -884,6 +1035,18 @@ nonisolated private struct UploadedFile: Decodable {
 ///
 /// Marked `nonisolated` so its mutating methods can be called from
 /// the nonisolated `sendMessageWithFiles` method of `SynapseAPI`.
+///
+/// Header-injection hardening:
+/// `filename`, `name`, and `mimeType` are sanitized before being
+/// interpolated into the part headers. Without this, a filename
+/// containing `\r\n` would terminate the part header early and allow
+/// an attacker (or a buggy file picker) to inject arbitrary additional
+/// headers (HTTP request smuggling). A `\"` in the filename would
+/// close the quoted-string early and allow injecting arbitrary
+/// Content-Disposition attributes. We strip CR/LF and replace `\"`
+/// with `\'` defensively — RFC 7578 only requires that the value be
+/// a token or quoted-string, and `'` is a safe substitute that
+/// survives round-tripping through every HTTP server we've tested.
 nonisolated private struct MultipartFormData {
     private let boundary: String
     private var body: Data = Data()
@@ -900,15 +1063,19 @@ nonisolated private struct MultipartFormData {
     var data: Data { body }
 
     mutating func append(text: String, name: String) {
+        let safeName = MultipartFormData.sanitizeHeaderField(name)
         append(Data("--\(boundary)\r\n".utf8))
-        append(Data("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n".utf8))
+        append(Data("Content-Disposition: form-data; name=\"\(safeName)\"\r\n\r\n".utf8))
         append(Data("\(text)\r\n".utf8))
     }
 
     mutating func append(fileData: Data, name: String, filename: String, mimeType: String) {
+        let safeName = MultipartFormData.sanitizeHeaderField(name)
+        let safeFilename = MultipartFormData.sanitizeFilename(filename)
+        let safeMime = MultipartFormData.sanitizeMimeType(mimeType)
         append(Data("--\(boundary)\r\n".utf8))
-        append(Data("Content-Disposition: form-data; name=\"\(name)\"; filename=\"\(filename)\"\r\n".utf8))
-        append(Data("Content-Type: \(mimeType)\r\n\r\n".utf8))
+        append(Data("Content-Disposition: form-data; name=\"\(safeName)\"; filename=\"\(safeFilename)\"\r\n".utf8))
+        append(Data("Content-Type: \(safeMime)\r\n\r\n".utf8))
         append(fileData)
         append(Data("\r\n".utf8))
     }
@@ -919,5 +1086,42 @@ nonisolated private struct MultipartFormData {
 
     private mutating func append(_ data: Data) {
         body.append(data)
+    }
+
+    // MARK: - Header-field sanitisation
+
+    /// Strips CR/LF (which would terminate the part header early and
+    /// enable header injection) and removes `\"` (which would close
+    /// the quoted-string early and allow attribute injection).
+    /// Used for the `name` field of both text and file parts.
+    private static func sanitizeHeaderField(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\n", with: "")
+            .replacingOccurrences(of: "\"", with: "")
+    }
+
+    /// Like `sanitizeHeaderField`, but replaces `\"` with `\'` instead
+    /// of removing it outright — losing the quote character entirely
+    /// would mangle user-visible filenames like `Screenshot "Hello".png`.
+    /// The single-quote substitution preserves readability while still
+    /// being header-safe.
+    private static func sanitizeFilename(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\n", with: "")
+            .replacingOccurrences(of: "\"", with: "'")
+    }
+
+    /// MIME types are RFC 2045 tokens (`type/subtype`, no parameters
+    /// here). They must not contain CR/LF (header injection) and should
+    /// not contain whitespace or `\"` (some servers are strict). We
+    /// strip all of those.
+    private static func sanitizeMimeType(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\n", with: "")
+            .replacingOccurrences(of: "\"", with: "")
+            .replacingOccurrences(of: " ", with: "")
     }
 }

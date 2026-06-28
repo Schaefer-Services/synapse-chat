@@ -48,26 +48,37 @@ Die Quelltexte sind nach Verantwortlichkeiten organisiert:
 - `Synapse Chat/SynapseAppDelegate.swift` – APNs-Token-Delivery via
   `UIApplicationDelegateAdaptor`
 - `Synapse Chat/Helpers/` – PlatformColors (semantische Farben + ThemeMode),
-  LanguageCatalog (20-Sprachen-Katalog), DebouncedSearch (Search-Debouncing)
+  LanguageCatalog (20-Sprachen-Katalog), LanguageManager (Runtime-Swizzle
+  für per-App-Sprachwechsel), ActiveMindStore (Persistenz des aktiven Mind
+  in UserDefaults), DebouncedSearch (Search-Debouncing)
 - `Synapse Chat/Managers/` – AuthManager, PushManager, FileDownloadManager,
   LoginRateLimiter
 - `Synapse Chat/Models/` – Codable-Structs für alle API-Antworten
 - `Synapse Chat/Network/` – SynapseAPI (REST-Client), KeychainHelper,
   UITestMockURLProtocol
 - `Synapse Chat/ViewModels/` – ChatViewModel, SettingsViewModel
-- `Synapse Chat/Views/` – Alle SwiftUI-Views
+- `Synapse Chat/Views/` – Alle SwiftUI-Views (LoginView, RegisterView,
+  ChatView, MessageBubbleView, SettingsView, MemoryBrowserView,
+  MindManagementView, FilePreviewView, StatusLEDView)
 - `Synapse Chat/Resources/{lang}.lproj/Localizable.strings` – 20 Sprachen
 - `Synapse ChatTests/` – Unit-Tests
 - `Synapse ChatUITests/` – UI-Tests
 
-## Swift 6 Concurrency
+## Swift Concurrency (Approachable Concurrency)
 
-Synapse Chat ist auf Swift 6 strict-concurrency migriert. Wichtige
-Konventionen:
+Synapse Chat wird im Swift-5-Sprachmodus gebaut, nutzt aber die in Xcode 16+
+eingeführten **Approachable Concurrency**-Optionen, die Swift-6-typische
+Isolations-Semantiken inkrementell aktivieren. Wichtige Konventionen:
 
-- Alle Services sind `Sendable` und alle Methoden `nonisolated`.
-- Instanz-Properties sind `nonisolated let`-gebunden (explizit erforderlich
-  unter `-default-isolation=MainActor`).
+- **`Sendable`-Services** (`SynapseAPI`, `KeychainHelper`) sind `Sendable`
+  und alle Methoden `nonisolated`. Ihre Instanz-Properties sind
+  `nonisolated let`-gebunden (explizit erforderlich unter
+  `-default-isolation=MainActor`).
+- **`@MainActor`-Services** (`PushManager`, `FileDownloadManager`,
+  `LoginRateLimiter`) sind `@MainActor final class` und bewusst *nicht*
+  `Sendable`, weil sie direkt an SwiftUI binden. Neue Services, die
+  `@Published`-State halten oder synchron aus Views aufgerufen werden,
+  gehören in diese Kategorie.
 - Statische Overrides wie `defaultSession` sind `nonisolated(unsafe)`,
   weil sie genau einmal beim App-Start gesetzt werden.
 - ViewModels sind `@MainActor`-annotiert und halten `@Published`-State.
@@ -80,7 +91,9 @@ andernfalls der `NonisolatedNonsendingByDefault`-Check anspringt und
 Build-Fehler produziert. Insbesondere das Hinzufügen von `var`-Properties
 zu `Sendable`-Klassen ist verboten; stattdessen sollten neue Services
 immutable initialisiert werden und State in `@MainActor`-ViewModels
-gehalten werden.
+gehalten werden. Reine UI-Verbund-Services (die nicht aus Hintergrund-
+Kontexten aufgerufen werden müssen) sollten als `@MainActor final class`
+ohne `Sendable` deklariert werden.
 
 ## UI-Tests
 
@@ -101,7 +114,9 @@ Der Default-Branch `main` ist geschützt; direkte Pushes sind nicht erlaubt.
 Beiträge werden als Merge Request aus einem Feature-Branch gestellt, der
 regulär von `main` abzweigt. Die Pipeline muss vor dem Merge grün sein,
 und zwar sowohl für den Feature-Branch als auch für den Merge-Result in
-`main`. Reviewer achten besonders auf Swift 6 strict-concurrency
+`main` (dafür triggert `.gitlab-ci.yml` den `test:ios`-Job auch auf
+`merge_request_event`). Reviewer achten besonders auf die
+Approachable-Concurrency-Konventionen
 (`Sendable`-Konformität, `nonisolated`-Annotationen), Security-relevante
 Änderungen an `KeychainHelper` oder `AuthManager` und neue externe
 Dependencies (die idealerweise vermieden werden). Nach dem Merge läuft die
@@ -137,35 +152,6 @@ erleichtert. Imports werden alphabetisch sortiert und aufgeteilt in
 erst Framework-Imports (Foundation, SwiftUI, Combine) und danach
 projektinterne Imports.
 
-
-## Debugging
-
-Für die Fehlersuche hat sich folgende Vorgehensweise bewährt: (1) im
-`ChatViewModel` einen Breakpoint auf die `errorMessage`-Property setzen, um
-unerwartete Fehler-States direkt zu sehen; (2) in `SynapseAPI` die
-`printRequest`-Option aktivieren, die jeden Request-URL und -Body auf der
-Konsole ausgibt – das geht über eine `#if DEBUG`-Bedingung, die nur in
-Debug-Builds aktiv ist; (3) für Netzwerkfehler den `UITestMockURLProtocol`
-mit `defaultSession` überschreiben und gezielt fehlerhafte Responses
-zurückliefern, um Error-Handling-Pfade zu testen; (4) Push-Benachrichtigungen
-mit dem Befehl `xcrun simctl push booted de.schaefer-services.Synapse-Chat
-payload.json` lokal testen, ohne auf einen echten APNs-Server angewiesen zu
-sein.
-
-SwiftUI-Layout-Probleme lassen sich über `XCargs` in Xcode aktivieren:
-`-com.apple.CoreData.ConcurrencyDebug 1` zeigt Threading-Fehler in
-CoreData-Stacks an, `CA_DEBUG=response_logging 1` protokolliert
-CoreAnimation-Rendering-Pfade. Für Memory-Leak-Suche empfiehlt sich das
-Instruments-Tool „Leaks" mit dem Template „SwiftUI Leaks", das nach jedem
-View-Wechsel auf unerwartete Retain-Zyklen prüft. Bei Concurrency-Warnungen
-unter Swift 6 sollte die erste Aktion immer sein, den betroffenen Service
-auf `Sendable` zu setzen und `nonisolated` zu annotieren; wenn das nicht
-reicht, ist häufig der eigentliche Fehler im ViewModel, das eine
-`@Published`-Property aus einem Hintergrund-Thread mutieren will – Lösung:
-`await MainActor.run { ... }` um die Mutation wickeln.
-
-## Code-Stil
-
 SwiftUI-Views sollen rein deklarativ sein und keine Business-Logik
 enthalten; Calculationen gehören ins ViewModel, View-Helper wie
 `PlatformColors` und `DebouncedSearch` dürfen verwendet werden, weil sie
@@ -190,3 +176,30 @@ angelegt werden, bevor andere Sprachen folgen. Übersetzungen in neuen
 Sprachen müssen vollständig sein, sonst fällt die App in der betroffenen
 Sprache auf Englisch zurück, was in der CI-Lint-Stage zwar nicht scheitert,
 aber im Review auffallen sollte.
+
+
+### Erweiterte Debugging-Techniken
+
+Für die Fehlersuche hat sich folgende Vorgehensweise bewährt: (1) im
+`ChatViewModel` einen Breakpoint auf die `errorMessage`-Property setzen, um
+unerwartete Fehler-States direkt zu sehen; (2) in `SynapseAPI` die
+`printRequest`-Option aktivieren, die jeden Request-URL und -Body auf der
+Konsole ausgibt – das geht über eine `#if DEBUG`-Bedingung, die nur in
+Debug-Builds aktiv ist; (3) für Netzwerkfehler den `UITestMockURLProtocol`
+mit `defaultSession` überschreiben und gezielt fehlerhafte Responses
+zurückliefern, um Error-Handling-Pfade zu testen; (4) Push-Benachrichtigungen
+mit dem Befehl `xcrun simctl push booted de.schaefer-services.Synapse-Chat
+payload.json` lokal testen, ohne auf einen echten APNs-Server angewiesen zu
+sein.
+
+SwiftUI-Layout-Probleme lassen sich über `XCargs` in Xcode aktivieren:
+`-com.apple.CoreData.ConcurrencyDebug 1` zeigt Threading-Fehler in
+CoreData-Stacks an, `CA_DEBUG=response_logging 1` protokolliert
+CoreAnimation-Rendering-Pfade. Für Memory-Leak-Suche empfiehlt sich das
+Instruments-Tool „Leaks" mit dem Template „SwiftUI Leaks", das nach jedem
+View-Wechsel auf unerwartete Retain-Zyklen prüft. Bei Concurrency-Warnungen
+sollte die erste Aktion immer sein, den betroffenen Service auf `Sendable`
+zu setzen und `nonisolated` zu annotieren; wenn das nicht reicht, ist
+häufig der eigentliche Fehler im ViewModel, das eine `@Published`-Property
+aus einem Hintergrund-Thread mutieren will – Lösung:
+`await MainActor.run { ... }` um die Mutation wickeln.

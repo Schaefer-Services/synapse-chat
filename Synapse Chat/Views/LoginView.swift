@@ -72,8 +72,8 @@ struct LoginView: View {
                         .textContentType(.emailAddress)
                         #if os(iOS)
                         .keyboardType(.emailAddress)
-                        .autocapitalization(.none)
-                        .disableAutocorrection(true)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
                         #endif
                         .textFieldStyle(.roundedBorder)
                         .focused($focusedField, equals: .email)
@@ -83,8 +83,11 @@ struct LoginView: View {
                         .accessibilityHint(NSLocalizedString("login.accessibility.email_hint", comment: ""))
                         .accessibilityIdentifier("login.email")
                         .onChange(of: email) { _ in
-                            // Clear local error as soon as the user edits.
-                            if localError != nil { localError = nil }
+                            // Clear ALL visible errors as soon as the user
+                            // edits — a stale error message left over from a
+                            // previous failed attempt is misleading once the
+                            // user has started correcting the input.
+                            clearTransientErrors()
                         }
 
                     SecureField(LocalizedStringKey("login.password"), text: $password)
@@ -98,6 +101,9 @@ struct LoginView: View {
                         .accessibilityLabel(NSLocalizedString("login.accessibility.password", comment: ""))
                         .accessibilityHint(NSLocalizedString("login.accessibility.password_hint", comment: ""))
                         .accessibilityIdentifier("login.password")
+                        .onChange(of: password) { _ in
+                            clearTransientErrors()
+                        }
 
                     Button {
                         Task { await submit() }
@@ -188,7 +194,14 @@ struct LoginView: View {
                         Link(destination: url) {
                             HStack(spacing: 4) {
                                 Image(systemName: "globe")
-                                Text("synapse.schaefer.zone")
+                                // The domain label is a URL fragment — it must
+                                // render identically in every language and must
+                                // NOT go through the localization lookup (which
+                                // would fall back to the literal anyway, but
+                                // would also be flagged by i18n tooling as a
+                                // missing key). `Text(verbatim:)` makes the
+                                // intent explicit and skips the lookup.
+                                Text(verbatim: "synapse.schaefer.zone")
                             }
                             .font(.footnote)
                             .foregroundColor(.secondary)
@@ -216,13 +229,46 @@ struct LoginView: View {
             RegisterView()
                 .environmentObject(auth)
         }
-        .onAppear {
-            // Focus the email field on first appear so the user can
-            // start typing immediately.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                focusedField = .email
+        .onChange(of: auth.isAuthenticated) { isAuth in
+            // If the user became authenticated while the RegisterView
+            // cover was up (registration success flips this flag), make
+            // sure the cover is dismissed — otherwise the just-registered
+            // user is stranded on the Register screen even though the
+            // root ContentView has already swapped to ChatView.
+            if isAuth && isShowingRegister {
+                isShowingRegister = false
             }
         }
+        .task {
+            // Focus the email field on first appear so the user can
+            // start typing immediately.
+            //
+            // We use `.task` + `Task.sleep` instead of
+            // `DispatchQueue.main.asyncAfter` so the focus request is
+            // automatically CANCELLED if the view disappears before the
+            // delay elapses (e.g. the user backgrounded the app, or the
+            // session restored synchronously and the view was swapped
+            // out). The 0.3s delay is required because `@FocusState`
+            // assignment in `onAppear` / `.task` runs before the field is
+            // attached to a window, and the assignment is silently
+            // dropped without the delay.
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            focusedField = .email
+        }
+    }
+
+    /// Clears every transient error surface (local validation error,
+    /// rate-limit cooldown message, and the shared `AuthManager.error`)
+    /// so a stale message from a previous failed attempt doesn't keep
+    /// displaying while the user is mid-correction.
+    ///
+    /// Without this, after a 401 the red error banner stayed visible
+    /// even as the user retyped their password — giving the false
+    /// impression that the new attempt had also failed.
+    private func clearTransientErrors() {
+        if localError != nil { localError = nil }
+        if rateLimitMessage != nil { rateLimitMessage = nil }
+        if auth.error != nil { auth.error = nil }
     }
 
     // MARK: - Helpers

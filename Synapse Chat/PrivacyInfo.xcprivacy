@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!--
+        Privacy Manifest for Synapse Chat.
+
+        Apple requires a PrivacyInfo.xcprivacy file from any app submitted
+        to the App Store (effective Spring 2024). This file declares:
+          1. Whether the app performs tracking (it does NOT).
+          2. The categories of personal data the app collects (none — the
+             Synapse server is the single source of truth; the iOS app
+             stores only auth tokens in the Keychain and UI preferences
+             in UserDefaults).
+          3. The "Required Reason" API categories the app uses, with the
+             approved reason codes per Apple's documentation at
+             https://developer.apple.com/documentation/bundleresources/privacy_manifest_files/describing_use_of_required_reason_api
+
+        Update this file whenever a new third-party SDK is added, a new
+        data type is collected, or a new Required Reason API is used.
+    -->
+
+    <!--
+        The app does NOT track the user across other companies' apps or
+        websites. There is no advertising SDK, no analytics SDK, and no
+        third-party tracker. All network traffic goes to the user's own
+        Synapse server over HTTPS.
+    -->
+    <key>NSPrivacyTracking</key>
+    <false/>
+
+    <!--
+        No tracking domains — the app does not engage in tracking, so
+        this list is intentionally empty.
+    -->
+    <key>NSPrivacyTrackingDomains</key>
+    <array/>
+
+    <!--
+        Data types collected by the app itself (not by the Synapse server).
+
+        The app stores locally on the device:
+          - JWT auth token and Mind Key in the iOS Keychain
+            (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`)
+          - Theme, language, and push-toggle preferences in `UserDefaults`
+          - Cached `UserInfo` (id, email, display_name) in `UserDefaults`
+            so the UI can render immediately on cold launch
+          - Downloaded file attachments in `cachesDirectory`
+            (cleared on logout)
+
+        None of this data is shared with third parties. The Synapse server
+        holds the authoritative account data, but that is outside the
+        scope of this manifest (which only covers the iOS app binary).
+
+        Per Apple's guidance, locally-cached data that is not linked to
+        the user's real-world identity and is not transmitted off-device
+        does not need to be declared here. The local cache and Keychain
+        entries fall into that category.
+    -->
+    <key>NSPrivacyCollectedDataTypes</key>
+    <array/>
+
+    <!--
+        Required Reason APIs used by the app, with Apple-approved
+        reason codes. See:
+        https://developer.apple.com/documentation/bundleresources/privacy_manifest_files/describing_use_of_required_reason_api
+
+        Reason codes referenced below:
+          CA92.1  — Read or write data that is only accessible to the
+                    app itself (UserDefaults).
+          C617.1  — Display file timestamps to the person using the
+                    device (file-cache UI).
+          E174.1  — Read or write data that is only accessible to the
+                    app itself (file-size pre-validation).
+    -->
+    <key>NSPrivacyAccessedAPITypes</key>
+    <array>
+        <!--
+            UserDefaults — read/write of theme, language, push toggle,
+            cached UserInfo, and LoginRateLimiter attempt counters.
+            Reason CA92.1: data is only accessible to the app itself.
+        -->
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <string>CA92.1</string>
+            </array>
+        </dict>
+
+        <!--
+            File timestamps — `FileDownloadManager` reads the
+            modification date of cached attachment files for cache
+            eviction and to display "downloaded at" timestamps in the
+            file-preview UI.
+            Reason C617.1: file timestamps are displayed to the user.
+        -->
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <string>C617.1</string>
+            </array>
+        </dict>
+
+        <!--
+            Disk space — `ChatViewModel.sendFiles` reads
+            `URLResourceValues.fileSize` of each picked file before
+            upload to enforce the 10 MB `SynapseAPI.maxAttachmentBytes`
+            limit. `URLResourceValues.fileSize` is grouped by Apple
+            under the DiskSpace required-reason API.
+            Reason E174.1: file-size information is read for the app's
+            own pre-upload validation and is not shared.
+        -->
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <string>E174.1</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>

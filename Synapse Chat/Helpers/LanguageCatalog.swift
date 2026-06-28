@@ -8,7 +8,7 @@
 
 import Foundation
 
-struct LanguageOption: Identifiable, Hashable {
+struct LanguageOption: Identifiable, Hashable, Sendable {
     let id: String          // ISO 639-1 code, e.g. "en"
     let name: String        // English name, e.g. "English"
     let nativeName: String  // Native name, e.g. "English" or "Deutsch"
@@ -46,5 +46,25 @@ enum LanguageCatalog {
     /// Looks up a LanguageOption by code. Falls back to English.
     static func option(for code: String) -> LanguageOption {
         all.first(where: { $0.id == code }) ?? all[0]
+    }
+
+    /// True when `code` is one of the supported ISO 639-1 codes in
+    /// `all`. Use this to validate persisted / external input
+    /// (e.g. deep-link parameters, UserDefaults values, server
+    /// `Accept-Language` headers) BEFORE calling `option(for:)`,
+    /// which silently falls back to English for unknown codes —
+    /// making it impossible for callers to distinguish "user picked
+    /// English" from "user picked an unsupported code".
+    ///
+    /// The check is case-insensitive on the input to match the
+    /// HTTP `Accept-Language` convention, but the comparison
+    /// against `all[i].id` is exact-case (the catalog's `id`s are
+    /// already lowercase ISO 639-1).
+    static func isSupported(code: String) -> Bool {
+        let normalized = code.lowercased()
+        // Only consider the first 2 chars so inputs like "en-US"
+        // or "de-DE" still match the ISO 639-1 entry.
+        let prefix = String(normalized.prefix(2))
+        return all.contains { $0.id == prefix }
     }
 }

@@ -60,16 +60,17 @@ extension SynapseAppDelegate: UIApplicationDelegate {
         }
     }
 
-    /// Called by the system when APNS registration fails. Logs the error
-    /// in DEBUG builds; no user-facing action (the app still works without
-    /// push — the user just won't receive notifications).
+    /// Called by the system when APNS registration fails. Forwards the error
+    /// to `PushManager.setAPNsRegistrationError(_:)` so it can be surfaced on
+    /// the `lastAPNsError` published property (instead of being silently
+    /// logged in DEBUG and invisible in RELEASE).
     func application(
         _ application: UIApplication,
         didFailToRegisterForRemoteNotificationsWithError error: Error
     ) {
-        #if DEBUG
-        print("[SynapseAppDelegate] APNS registration failed: \(error.localizedDescription)")
-        #endif
+        Task { @MainActor in
+            PushManager.shared.setAPNsRegistrationError(error)
+        }
     }
 }
 #elseif os(macOS)

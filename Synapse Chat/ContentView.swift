@@ -18,6 +18,7 @@ struct ContentView: View {
 
     @EnvironmentObject private var auth: AuthManager
     @EnvironmentObject private var settings: SettingsViewModel
+    @EnvironmentObject private var pushManager: PushManager
 
     var body: some View {
         Group {
@@ -29,6 +30,26 @@ struct ContentView: View {
         }
         .animation(.easeInOut, value: auth.isAuthenticated)
         .preferredColorScheme(settings.theme.colorScheme)
+        // Bug J1.2: First-launch push permission.
+        // `Synapse_ChatApp.task` only requests push permission when
+        // `auth.isAuthenticated` is ALREADY true at launch (i.e. the
+        // session was restored from the Keychain). A first-launch user
+        // who logs in via `LoginView` (or registers via
+        // `RegisterView`) flips `isAuthenticated` to `true` AFTER the
+        // App's `.task` has run — so the system permission prompt
+        // never appeared, and push was silently broken until the user
+        // force-quit and relaunched the app. Observing the transition
+        // here and requesting permission when it flips to `true`
+        // (gated by `settings.pushEnabled` so we honour the user's
+        // opt-out) closes the gap.
+        .compatibleOnChange(of: auth.isAuthenticated) {
+            if auth.isAuthenticated && settings.pushEnabled {
+                Task { @MainActor in
+                    await pushManager.requestPermission()
+                    pushManager.registerForRemoteNotifications()
+                }
+            }
+        }
     }
 }
 
@@ -40,6 +61,7 @@ struct ContentView_Previews: PreviewProvider {
         ContentView()
             .environmentObject(AuthManager())
             .environmentObject(SettingsViewModel())
+            .environmentObject(PushManager.shared)
     }
 }
 #endif

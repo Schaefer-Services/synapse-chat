@@ -38,12 +38,26 @@ struct MessageBubbleView: View {
     }()
 
     private var isHuman: Bool {
+        // Case-insensitive comparison so server-side variants like
+        // "Human" or "HUMAN" (defensive against any future capitalisation
+        // drift) still render on the right. Mirrors the comparison used
+        // in `replyQuoteView` below.
         message.role.lowercased() == "human"
     }
 
     private var timestamp: String {
         let date = Date(timeIntervalSince1970: TimeInterval(message.created_at))
         return Self.timeFormatter.string(from: date)
+    }
+
+    /// True when the bubble body (the colored rounded rectangle) should
+    /// be rendered. We only render it when there's actual content to
+    /// show — either text or at least one file attachment. Previously,
+    /// a message with empty `content` and no files still rendered an
+    /// empty colored rectangle (padding + background + clipShape on an
+    /// empty `VStack`), which looked like a stray UI artifact.
+    private var hasBubbleContent: Bool {
+        message.hasVisibleContent
     }
 
     var body: some View {
@@ -59,34 +73,42 @@ struct MessageBubbleView: View {
                 }
 
                 // Bubble body
-                VStack(alignment: .leading, spacing: 8) {
-                    if !message.content.isEmpty {
-                        Text(message.content)
-                            .font(.body)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
+                //
+                // Only rendered when the message carries text or file
+                // attachments. A message that has only a quoted block
+                // (e.g. its parent was deleted but the reply pointer is
+                // still set) would otherwise show up as an empty colored
+                // rectangle.
+                if hasBubbleContent {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !message.content.isEmpty {
+                            Text(message.content)
+                                .font(.body)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+                        if let files = message.files, !files.isEmpty {
+                            fileListView(files: files)
+                        }
                     }
-                    if let files = message.files, !files.isEmpty {
-                        fileListView(files: files)
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(bubbleBackground)
-                .foregroundColor(bubbleForeground)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(alignment: .bottomTrailing) {
-                    if isHuman {
-                        // Tail indicator
-                        RoundedRectangle(cornerRadius: 4)
-                            .frame(width: 10, height: 10)
-                            .opacity(0)
-                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(bubbleBackground)
+                    .foregroundColor(bubbleForeground)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
 
                 // Meta line (sender · timestamp)
+                //
+                // Uses `message.from_you` / `message.from_ai` ("From you" /
+                // "From AI") to label the SENDER of this message. The
+                // previous code reused `reply.you` / `reply.ai` ("Replying
+                // to You" / "Replying to AI"), which is a reply-context
+                // label and read as nonsense here — "Replying to You · 5:30 PM".
+                // The reply-context keys are still used in `replyQuoteView`
+                // below, where they belong.
                 HStack(spacing: 4) {
-                    Text(isHuman ? NSLocalizedString("reply.you", comment: "") : NSLocalizedString("reply.ai", comment: ""))
+                    Text(NSLocalizedString(isHuman ? "message.from_you" : "message.from_ai", comment: ""))
                         .fontWeight(.medium)
                     Text("·")
                     Text(timestamp)
@@ -150,7 +172,23 @@ struct MessageBubbleView: View {
 
     /// Combined accessibility label for the entire message bubble.
     /// Reads: "From <sender>, <content>, <timestamp>[, <N> attachments]".
+    ///
+    /// Marked `internal` (not `private`) and split into a `static` builder
+    /// so the label composition can be unit-tested without rendering the
+    /// view — see `MessageBubbleViewAccessibLabelTests`.
     private var bubbleAccessibilityLabel: String {
+        Self.accessibilityLabel(for: message)
+    }
+
+    /// Static, side-effect-free builder for the bubble's accessibility
+    /// label. Extracted from the instance property so tests can verify
+    /// the label composition (sender + content + timestamp + attachment
+    /// count) without having to host the SwiftUI view.
+    static func accessibilityLabel(for message: ChatMessage) -> String {
+        let isHuman = message.role.lowercased() == "human"
+        let date = Date(timeIntervalSince1970: TimeInterval(message.created_at))
+        let timestamp = timeFormatter.string(from: date)
+
         var parts: [String] = []
         parts.append(NSLocalizedString(isHuman ? "message.from_you" : "message.from_ai", comment: ""))
         if !message.content.isEmpty {

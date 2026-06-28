@@ -10,6 +10,354 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
 ## [Unreleased]
 
 ### Fixed
+- **Missing `CODE_SIGN_ENTITLEMENTS` build setting in `project.pbxproj`.**
+  The `Synapse Chat/Synapse_Chat.entitlements` file existed in the
+  repository (declaring `com.apple.developer.aps-environment =
+  development`) but was not referenced by any build configuration in
+  `project.pbxproj`. Without `CODE_SIGN_ENTITLEMENTS`, Xcode does not
+  pass the entitlements file to `codesign` during archive, so the
+  resulting `.ipa` would have been signed without the APNs entitlement
+  — App Store Connect would have accepted the upload, but push
+  notifications would silently fail at runtime (APNs rejects device
+  tokens from apps without the entitlement). Added
+  `CODE_SIGN_ENTITLEMENTS = "Synapse Chat/Synapse_Chat.entitlements";`
+  to both the Debug and the Release build configuration of the
+  **Synapse Chat** app target.
+
+### Documentation
+- **Architecture & docs review pass (round 2).** A second focused
+  review of `documentation/architecture.md`, `documentation/aso/*.md`,
+  `documentation/aso/metadata.txt`, `documentation/aso/description.html`,
+  `README.md`, `Synapse Chat/Info.plist`, `Synapse Chat/Synapse_Chat
+  .entitlements`, `.gitlab-ci.yml`, and `project.pbxproj` surfaced
+  and fixed the following remaining drift between docs and code:
+  - `documentation/architecture.md` Networking section claimed the
+    JWT was stored in KeychainHelper "unter dem Key `synapse_jwt`"
+    and the Mind Key "unter `synapse_mind_key`". The actual keys are
+    `auth-token` and `mind-key` (both under service `synapse-chat`,
+    see `KeychainHelper.init` and `SynapseAPI.mindKeychain`).
+    Corrected to the real key names. Also added `.mindKeyInvalid`
+    to the `SynapseAPIError` enumeration list (it was missing).
+  - `documentation/architecture.md` Service-Layer section claimed
+    "Services sind `Sendable`-Klassen". This is only true for
+    `SynapseAPI` and `KeychainHelper`. `PushManager`,
+    `FileDownloadManager`, and `LoginRateLimiter` are actually
+    `@MainActor final class` (not `Sendable`) because they bind
+    directly to SwiftUI views via `@Published` / synchronous UI calls.
+    Rewrote the section to describe the two-tier Service model
+    (`Sendable` for cross-actor networking vs. `@MainActor` for
+    UI-attached services).
+  - `documentation/architecture.md` Model-Layer section listed
+    `AppSettings (theme, language, push_enabled)`. The actual
+    property is `pushEnabled` (camelCase, matching Swift API Design
+    Guidelines). Corrected.
+  - `README.md` architecture diagram listed `DebouncedSearch` under
+    "Services (Sendable / @MainActor)". `DebouncedSearch` is a
+    `@MainActor` `ObservableObject` View-Helper in `Helpers/`, not
+    a Service — removed from the Services box and called out as a
+    Helper in the explanatory paragraph below the diagram. The
+    Schichten-Tabelle was also updated to reflect that Services can
+    be either `Sendable` or `@MainActor`.
+  - `README.md` Features → Chat section's Push-Benachrichtigungen
+    bullet claimed APNs support without platform qualification.
+    Apple TV does not deliver APNs tokens to third-party apps (see
+    architecture.md Multi-Plattform). Clarified that push is
+    iOS / iPadOS / macOS only.
+  - `README.md` Deployment → TestFlight step 1 claimed
+    `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` "passen
+    automatisch zur VERSION-Datei". This is misleading:
+    `MARKETING_VERSION` must be set manually to match `VERSION`,
+    and `CURRENT_PROJECT_VERSION` is auto-incremented by CI from
+    the Git commit count + offset 100 (not "matches VERSION").
+    Reworded to describe the actual workflow.
+  - `documentation/aso/metadata.txt` and `documentation/aso/description.html`
+    contained multiple false marketing claims that contradict the
+    actual app behaviour:
+      * "Stream responses token-by-token" / "Real-time streaming AI
+        responses" — the app does not implement streaming; it polls
+        adaptively (3 s active / 10 s idle / 30 s background).
+      * "Full Markdown rendering including code blocks with syntax
+        highlighting" — no Markdown rendering library or code path
+        exists in the codebase.
+      * "Continue typing your next message while the AI is still
+        generating" — implies streaming; removed.
+      * metadata.txt: "Files up to 25 MB per attachment" — the
+        actual `SynapseAPI.maxAttachmentBytes` is 10 MB; the user
+        guide and README both say 10 MB. Corrected to 10 MB.
+      * metadata.txt: "synced in real time via WebSocket" — the app
+        uses adaptive HTTP polling, not WebSocket. Corrected.
+      * metadata.txt: "Swipe right on any message to reply" — the
+        actual gesture is long-press (see `MessageBubbleView` and
+        user-guide.md §5). Corrected to "long-press".
+      * metadata.txt: "Last updated: 2025-06-25" — bumped to
+        2026-06-25 to match `user-guide.md`.
+    description.html already correctly stated "10 MB" and "automatic
+    3-second polling"; only the streaming / Markdown / swipe-right
+    claims needed fixing there.
+  - `documentation/aso/screenshot-concept.md` Concept 1 subheadline
+    was "Real-time answers, streaming token by token" and the phone-
+    screen description mentioned "a short Markdown code block".
+    Replaced with "Adaptive polling, instant replies" and "a short
+    plain-text draft" — matching the actual app behaviour.
+  - `documentation/aso/app-store-connect-setup.md` listed the
+    fictional Bundle ID `zone.schaefer.synapse-chat` in three places
+    (prerequisites, ASC New App table, §9 asset checklist note).
+    The actual bundle ID is `de.schaefer-services.Synapse-Chat`
+    (set in `project.pbxproj` `PRODUCT_BUNDLE_IDENTIFIER`).
+    Corrected everywhere; added an explanatory note that
+    `zone.schaefer.synapse-chat` was a fictional placeholder.
+    The same file's review-notes block also claimed "the AI will
+    respond with streaming text" — replaced with "the AI will
+    respond". The §1 prerequisites entry listed "Capabilities:
+    Push Notifications, Keychain Sharing" — the app does not use
+    Keychain Sharing (no `keychain-access-groups` entitlement),
+    so removed it.
+  - `documentation/aso/xcode-settings-checklist.md` had the largest
+    drift surface:
+      * §1.1 entitlements example was fictional — declared
+        `keychain-access-groups`, `com.apple.security.app-sandbox`,
+        `network.client`, `network.server`, `files.user-selected
+        .read-write`, `files.bookmarks.app-scope`, `device.camera`,
+        `device.microphone`, `personal-information.location`,
+        `addressbook`, `photos-library`. The actual entitlements
+        file declares only `com.apple.developer.aps-environment`.
+        Replaced with the real (minimal) entitlements file content
+        and added an explanation that the macOS App Sandbox keys
+        are emitted by Xcode automatically from the
+        `ENABLE_APP_SANDBOX = YES` build setting.
+      * §2 Privacy Manifest example declared
+        `NSPrivacyCollectedDataTypes` with EmailAddress,
+        OtherUserContent, DeviceID — but the actual
+        `PrivacyInfo.xcprivacy` declares an empty array (the iOS
+        app itself collects no data; the Synapse server is the
+        source of truth). Replaced with the real manifest content.
+        Also added a note clarifying the distinction between the
+        on-device manifest (covering only the iOS binary) and the
+        App Store Connect Privacy Nutrition Label (covering the
+        whole product including the server).
+      * §3.1 Info.plist `UIBackgroundModes` listed only
+        `remote-notification`. Actual Info.plist has both
+        `remote-notification` and `fetch` (the latter for the
+        adaptive-polling background task). Corrected.
+      * §4.1 Versioning claimed `CURRENT_PROJECT_VERSION = 1`.
+        Actual committed value is `6` (CI auto-increments from
+        offset 100). Updated.
+      * §4.3 Bumping table told developers to "reset
+        `CURRENT_PROJECT_VERSION = 1`" on every minor/major bump
+        and to "increment `CURRENT_PROJECT_VERSION`" manually for
+        re-uploads. Both instructions are wrong — CI manages
+        `CURRENT_PROJECT_VERSION` from the Git commit count;
+        developers should NOT touch it. Rewrote the table and
+        added the actual `sed` invocation the CI uses.
+      * §4.4 CI verification block claimed "CI fails the build if
+        these are out of sync with `VERSION`" and showed a
+        `verify-version:` GitLab job. No such job exists in
+        `.gitlab-ci.yml`. Reworded to "recommended but not yet
+        present" and gave the local one-liner for manual
+        verification.
+      * §5 Build Settings table listed "Swift Concurrency: Strict
+        Concurrency Checking = Minimal" — the actual project uses
+        `SWIFT_APPROACHABLE_CONCURRENCY = YES` +
+        `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` (the
+        Approachable Concurrency option from Xcode 16, not the
+        older Strict Concurrency Checking setting). Updated to the
+        real values, including `SUPPORTED_PLATFORMS`,
+        `CODE_SIGN_ENTITLEMENTS`, `DEVELOPMENT_TEAM = SL5RL7BA4C`,
+        `ENABLE_APP_SANDBOX`, `ENABLE_HARDENED_RUNTIME`, and
+        `STRING_CATALOG_GENERATE_SYMBOLS`. Removed the stale
+        `LaunchBackground` color set claim (no such color set
+        exists in `Assets.xcassets` — the launch screen is
+        auto-generated via `INFOPLIST_KEY_UILaunchScreen_Generation`).
+      * §6 Capabilities Checklist marked tvOS Push Notifications ✅
+        and tvOS Background Modes ✅. tvOS does not deliver APNs
+        tokens to third-party apps; corrected to ❌. Also marked
+        macOS Push Notifications ❌ (the macOS target does not
+        register for APNs in `PushManager`) and Keychain Sharing ❌
+        on all platforms (the app does not share Keychain items
+        with other apps or extensions). Added explanatory note.
+      * Bundle ID `zone.schaefer.synapse-chat` in §5 table
+        corrected to `de.schaefer-services.Synapse-Chat`.
+  - `documentation/aso/review-guidelines-checklist.md` §4 Spam
+    checklist mentioned Bundle ID `zone.schaefer.synapse-chat`.
+    Corrected to `de.schaefer-services.Synapse-Chat`.
+  - `documentation/aso/troubleshooting-guide.md` §1 review-notes
+    block listed "Background fetch (BGProcessingTask) for message
+    pre-load" and "Local SwiftData cache for offline reading".
+    Neither is accurate: the app uses `UIBackgroundModes = fetch`
+    (not `BGProcessingTask`), and there is no SwiftData / Core
+    Data stack in the codebase (architecture.md Persistenz
+    section explicitly states "Es gibt keine Core-Data- oder
+    SQLite-Datenbank in der App"). Replaced with the real
+    background-fetch / CachesDirectory + UserDefaults
+    description. Also fixed the "About this app" screen suggestion
+    that mentioned "SwiftUI, SwiftData, etc." — replaced with
+    "SwiftUI, Foundation, Security, UserNotifications".
+
+### Documentation
+- **Architecture & docs review pass.** A focused review of
+  `documentation/architecture.md`, `documentation/development.md`,
+  `documentation/user-guide.md`, `documentation/deployment.md`,
+  `README.md`, `Synapse_Chat.entitlements`, `Info.plist`,
+  `.gitlab-ci.yml`, and `project.pbxproj` surfaced and fixed the
+  following drift between docs and code:
+  - `MARKETING_VERSION` in `project.pbxproj` was `1.0` while the
+    `VERSION` file (and the README badge, and the user-guide header)
+    says `1.0.0`. `deployment.md` explicitly requires these to match
+    — bumped all six build configurations (Debug + Release × 3
+    targets) to `1.0.0`.
+  - `SUPPORTED_PLATFORMS` listed `iphoneos iphonesimulator macosx xros
+    xrsimulator` (i.e. iOS + macOS + visionOS) but the README,
+    architecture.md, and the codebase's own `#if os(tvOS)` guards
+    promise Apple-TV support. visionOS, by contrast, has zero
+    `#if os(visionOS)` guards anywhere in the code. Replaced `xros
+    xrsimulator` with `appletvos appletvsimulator` and replaced the
+    stale `XROS_DEPLOYMENT_TARGET = 26.5` (left over from the Xcode
+    project-generation step) with `TVOS_DEPLOYMENT_TARGET = 17.0`,
+    matching the documented "tvOS 17+" requirement.
+  - `Synapse_Chat.entitlements` had a duplicate, non-canonical
+    `aps-environment` key (without the `com.apple.developer.`
+    prefix). The duplicate is ignored by the entitlements compiler
+    but caused review confusion — removed. The same file also
+    declared `com.apple.developer.icloud-container-identifiers`
+    (empty array) and `com.apple.developer.icloud-services = CloudKit`
+    even though `architecture.md` explicitly states "Es gibt keine
+    Core-Data- oder SQLite-Datenbank in der App" and no CloudKit
+    code exists. Both unused iCloud entitlements removed.
+  - `README.md` signing section suggested entering Bundle Identifier
+    `zone.schaefer.synapse-chat`, which is fictional and conflicts
+    with the actual `de.schaefer-services.Synapse-Chat` value used
+    throughout the project (and required by App Store Connect).
+    Corrected to the real bundle ID.
+  - The README architecture diagram and the architecture.md View-layer
+    list were missing `RegisterView`, `MindManagementView`, and
+    `StatusLEDView`. Both updated to enumerate all nine production
+    Views. The development.md Code-Struktur section additionally
+    gained the missing `LanguageManager` and `ActiveMindStore`
+    helpers.
+  - `architecture.md` and `development.md` both claimed "Swift 6
+    strict-concurrency" while the project actually compiles in
+    Swift-5 language mode with Xcode 16's Approachable Concurrency
+    option (`SWIFT_APPROACHABLE_CONCURRENCY = YES`,
+    `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`). Reworded to
+    "Swift-5-Sprachmodus mit Approachable Concurrency" so the docs
+    describe reality rather than the future target.
+  - `architecture.md` Multi-Plattform section claimed "Für
+    Build-Variants pro Plattform sorgt die `xcconfig`-basierte
+    Konfiguration in Xcode." There is no `.xcconfig` file in the
+    project — platform support is configured directly in
+    `project.pbxproj`. Replaced the fictional claim with the actual
+    `IPHONEOS_DEPLOYMENT_TARGET = 15.0`, `MACOSX_DEPLOYMENT_TARGET =
+    15.0`, `TVOS_DEPLOYMENT_TARGET = 17.0` triple and the
+    `SUPPORTED_PLATFORMS` list.
+  - `development.md` had two `## Debugging` H2 headings and two
+    `## Code-Style` / `## Code-Stil` H2 headings — the same heading
+    appearing twice in a single document. The duplicated instances
+    had unique content (Setup vs Erweiterte Techniken, General
+    Swift style vs SwiftUI-View style), so they were not removed but
+    consolidated: the second `## Debugging` was demoted to a
+    `### Erweiterte Debugging-Techniken` subsection, and the
+    `## Code-Stil` section's content was merged into the surviving
+    `## Code-Style` section. H2 headings are now unique.
+  - `development.md` Merge-Request-Workflow section still claimed
+    "Swift 6 strict-concurrency" as a review criterion — corrected
+    to "Approachable-Concurrency-Konventionen". Also clarified that
+    the `test:ios` CI job now actually runs on
+    `merge_request_event`, matching the policy statement that
+    "Die Pipeline muss vor dem Merge grün sein, und zwar sowohl für
+    den Feature-Branch als auch für den Merge-Result in `main`".
+  - `user-guide.md` "Last updated" header said `2025-06-25` but the
+    `[1.0.0]` release was `2026-06-25`. Corrected to `2026-06-25`.
+  - `user-guide.md` Settings table was missing the "Manage Minds"
+    row that maps to `MindManagementView` (added in an earlier
+    Zyklus-B commit). Added the row and a new "Minds and Mind Keys"
+    subsection explaining the Mind lifecycle (create, copy key, set
+    active, delete).
+  - `README.md` project-structure tree had stale "neu in diesem
+    Commit" annotations on `architecture.md`, `deployment.md`, and
+    `development.md` — these files are no longer new. Removed the
+    annotations. The tree's `Helpers/` and `Views/` comments were
+    also expanded to enumerate the actual files (matching the
+    development.md Code-Struktur section).
+  - `.gitlab-ci.yml` `test:ios` job's `rules` block only triggered
+    on `main` branch pushes and on tags — it did NOT run on merge-
+    request pipelines, even though `development.md` states that
+    "Die Pipeline muss vor dem Merge grün sein, und zwar sowohl für
+    den Feature-Branch als auch für den Merge-Result in `main`".
+    Added a `merge_request_event` rule so broken MRs fail CI before
+    merge instead of after.
+  - Created `Synapse Chat/PrivacyInfo.xcprivacy`. Apple has required
+    a Privacy Manifest for App Store submissions since Spring 2024,
+    but the file was missing — both `deployment.md` and `README.md`
+    pre-release checklists list "Privacy-Manifest `PrivacyInfo.xcprivacy`
+    auf Aktualität geprüft", which was impossible because the file
+    did not exist. The new manifest declares `NSPrivacyTracking =
+    false`, an empty `NSPrivacyTrackingDomains` array, an empty
+    `NSPrivacyCollectedDataTypes` array (the iOS app itself collects
+    no data — the Synapse server is the source of truth, and the
+    local Keychain / UserDefaults caches are not user-identifiable
+    for manifest purposes), and the three Required-Reason API
+    categories the app actually uses (`UserDefaults` for theme /
+    language / push toggles, `FileTimestamp` for the file-cache
+    UI, `DiskSpace` for the upload-size pre-validation).
+
+### Fixed
+- **`SettingsView` MVVM violation.** The View held a direct
+  `SynapseAPI.shared` reference and called `setMindKey(_:)` /
+  `hasMindKey` on it, bypassing the ViewModel layer that
+  `architecture.md` documents as the single route between View and
+  Service. Routed both calls through `SettingsViewModel.setMindKey(_:)`
+  and `SettingsViewModel.hasMindKey`, which delegate to the same
+  `SynapseAPI` instance but keep the View purely declarative. The
+  `private let api = SynapseAPI.shared` property was removed from
+  `SettingsView`.
+
+### Changed
+- **`MemoryBrowserView` and `MindManagementView` MVVM violations
+  documented as technical debt.** Both Views hold their own
+  `SynapseAPI.shared` reference and call `listMemories`,
+  `searchMemories`, `verifyMemory`, `unverifyMemory`, `listMinds`,
+  `createMind`, and `deleteMind` directly. The proper fix is to
+  extract `MemoryBrowserViewModel` and `MindManagementViewModel`,
+  but the refactor is deferred because both views have many
+  interacting state vars (`loadGeneration`, `debouncedSearch`,
+  `selectedMemory`, `alertState`, `loadError`) that need careful
+  migration to avoid regressing the existing E.1–E.10 and M.1–M.6
+  invariants. Added an explicit "Architectural note" comment block
+  at the top of each file describing the violation, the proper fix,
+  and the reason for deferral, so the next reviewer can pick it up
+  with full context.
+
+### Security
+- **Parameter injection via unencoded Mind Key in `memoryPath()`.** The
+  Mind Key was appended verbatim as a `?key=` query parameter. If the
+  key ever contained `&`, `=`, `+`, `#`, `%`, or space (none of which
+  are forbidden by the backend's key format), the resulting URL would
+  be parsed by the server as multiple parameters, a fragment, or a
+  malformed request. Fixed by percent-encoding the Mind Key value with
+  a strict character set that escapes all reserved query sub-delims
+  (`&=?#/+%`). Same fix applied to the search-query value in
+  `searchMemories(query:)` — `.urlQueryAllowed` alone was insufficient
+  because it allows those characters through unchanged.
+
+- **Path traversal via unencoded string IDs.** `verifyMemory(id:)`,
+  `unverifyMemory(id:)`, and `deleteMind(id:)` interpolated the `id`
+  directly into the URL path. A server-returned ID containing `/`,
+  `?`, `#`, or `..` would have enabled path traversal
+  (`/memory/../admin/verify`) or query/fragment injection. Fixed by
+  adding `encodePathSegment(_:)` which percent-encodes the ID with a
+  character set stricter than `.urlPathAllowed` (also escapes `/`,
+  `?`, `#`).
+
+- **CRLF / quote injection in multipart uploads.** The `filename`
+  and `mimeType` parameters of `MultipartFormData.append(fileData:...)`
+  were interpolated verbatim into the part headers. A filename
+  containing `\r\n` would terminate the header early and enable HTTP
+  request smuggling; a `"` would close the quoted-string early and
+  allow attribute injection. Fixed by sanitising `filename`, `name`,
+  and `mimeType` through three dedicated helpers that strip CR/LF and
+  either remove or substitute `"`.
+
+### Fixed
 - **Memory Browser "Session expired" bug (critical).** Tapping "Browse
   Memories" in Settings always showed "Session expired. Please log in
   again." — even when the user was logged in and had a valid Mind Key
@@ -37,6 +385,46 @@ Categories used: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performanc
   JWT (from the Authorization header) was rejected for a Mind-Key-only
   endpoint. Fixed by using `memoryPath("/memory/stats")` and the new
   `makeMemoryRequest()` method.
+
+- **Memory-endpoint 401 wrongly mapped to `.unauthorized` (JWT).** A
+  401 from `/memory/*` means the Mind Key was rejected — but
+  `performRaw` mapped it to `.unauthorized`, which sets
+  `requiresReauth = true`. The user was kicked to the login screen
+  even though their JWT was still valid. Fixed by introducing a new
+  `SynapseAPIError.mindKeyInvalid` case (with
+  `requiresReauth = false`) and a `performMemory<T>(_:)` helper that
+  remaps `.unauthorized` to `.mindKeyInvalid` for memory endpoints.
+
+- **Production error-body logging was missing.** The comment in
+  `performRaw` claimed the body snippet was "logged via os_log in
+  production builds", but in fact it was only `print`ed under
+  `#if DEBUG`. RELEASE builds silently discarded the snippet. Fixed
+  by adding a `Logger.api` (`os.Logger`) and emitting the snippet at
+  `.error` level in RELEASE. DEBUG behaviour is unchanged so XCTest
+  can still capture the print output.
+
+- **`defaultSession` setter was public.** The
+  `nonisolated(unsafe) static var defaultSession` had a public setter,
+  which violated the "set-once-at-app-launch-then-read-only" invariant
+  that justifies the `nonisolated(unsafe)` annotation. Any caller
+  could have swapped the URLSession mid-flight and raced with
+  concurrent reads. Fixed by removing the public setter and exposing
+  an `internal` `setDefaultSessionForUITests(_:)` method (DEBUG-only)
+  that's called from `Synapse_ChatApp.init()`.
+
+- **`makeRequest` threw `.invalidResponse` for URL-construction
+  failures.** That case is documented as "Response was not valid HTTP"
+  — using it for a request-side URL failure was misleading. Added a
+  dedicated `.invalidURL` case.
+
+- **Stale documentation.** The header comment for `pollMessages()`
+  claimed it hit `/chat/history?since=0` (it actually hits
+  `?limit=50`); the `getMemoryStats()` doc said it threw
+  `.unauthorized` when no Mind Key was configured (it actually throws
+  `.notAuthenticated`); the `mindKeychain` property doc said memory
+  endpoints "return `.unauthorized`" (they now throw `.mindKeyInvalid`
+  for 401, `.notAuthenticated` for missing key). All updated to match
+  the current implementation.
 
 - **i18n completeness — every user-visible string is now localized.
   Previously the app shipped with 58 localization keys across 20

@@ -50,4 +50,20 @@ nonisolated struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
         guard let q = quoted_content, !q.isEmpty else { return false }
         return reply_to_id != nil
     }
+
+    /// True when this message carries any renderable bubble body content
+    /// (text or at least one file attachment). Used by `MessageBubbleView`
+    /// to decide whether to draw the colored rounded-rectangle bubble at
+    /// all — previously a message with empty `content` and no files still
+    /// rendered an empty colored rectangle (padding + background on an
+    /// empty `VStack`), which looked like a stray UI artifact.
+    ///
+    /// Kept on the model (not the View) so it's unit-testable in isolation
+    /// and so future call sites (e.g. a notification preview) can reuse
+    /// the same definition of "has body".
+    var hasVisibleContent: Bool {
+        if !content.isEmpty { return true }
+        if let files = files, !files.isEmpty { return true }
+        return false
+    }
 }

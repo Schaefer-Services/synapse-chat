@@ -9,10 +9,15 @@
 //
 //  - Service:  "synapse-chat"
 //  - Account:  "auth-token"
-//  - Accessibility: WhenUnlockedThisDeviceOnly
-//      (token is only readable while the device is unlocked;
-//       not synced to iCloud Keychain; survives reboots until
-//       next unlock)
+//  - Accessibility: AfterFirstUnlockThisDeviceOnly
+//      (token is readable after the first post-boot unlock, so
+//       background push/notification handlers can authenticate
+//       while the device is currently locked; not synced to
+//       iCloud Keychain; not migrated to a new device.)
+//  - Synchronizable: explicitly `false` (defence in depth — the
+//      `*ThisDeviceOnly` accessibility classes already default
+//      to non-syncing, but stating it explicitly prevents future
+//      regressions if the default ever changes.)
 //
 //  All operations are best-effort: a missing token returns `nil`
 //  from `load()` rather than throwing — callers can simply treat
@@ -22,11 +27,11 @@
 //  -----------
 //  `KeychainHelper` is `Sendable` and all its methods are
 //  `nonisolated`. The Keychain Services C API (`SecItemAdd`,
-//  `SecItemCopyMatching`, `SecItemDelete`) is documented as
-//  thread-safe by Apple, so the wrapper doesn't need its own
-//  synchronization. Making the class `Sendable` lets tests call
-//  `save(token:)` synchronously from any isolation domain — this
-//  is what fixes the "expression is async but not marked with
+//  `SecItemCopyMatching`, `SecItemDelete`, `SecItemUpdate`) is
+//  documented as thread-safe by Apple, so the wrapper doesn't need
+//  its own synchronization. Making the class `Sendable` lets tests
+//  call `save(token:)` synchronously from any isolation domain —
+//  this is what fixes the "expression is async but not marked with
 //  await" warnings that broke the unit tests under Swift 6 strict
 //  concurrency.
 //
@@ -80,27 +85,90 @@ final class KeychainHelper: Sendable {
 
     /// Stores the given token, replacing any existing value.
     /// An empty token is treated as `delete()`.
+    ///
+    /// Implementation note: this uses the atomic "update-or-add"
+    /// pattern rather than the older "delete-then-add" pattern.
+    /// Delete-then-add leaves a small window in which the keychain
+    /// has *no* token for this account; a concurrent `load()` (e.g.
+    /// from a background push handler) would observe `nil` and
+    /// treat the user as logged-out. Update-or-add never lets the
+    /// keychain enter that empty state — the existing item's value
+    /// is updated in place, and only if the item doesn't exist is a
+    /// new one added. Both paths are atomic at the SecItem layer.
     nonisolated func save(token: String) {
         guard !token.isEmpty else {
             delete()
             return
         }
         let data = Data(token.utf8)
-        // Always delete first so we don't get errSecDuplicateItem.
-        delete()
-        let attributes: [String: Any] = [
+
+        // Accessibility + synchronizable constants shared by both
+        // the update and the add paths so they can never drift.
+        let accessible = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+
+        // 1) Try to UPDATE the existing item's value in place.
+        //    `SecItemUpdate` is atomic: a concurrent reader either
+        //    sees the old value or the new value, never "missing".
+        //
+        //    The query matches on service+account ONLY — we deliberately
+        //    do NOT include `kSecAttrAccessible` in the query, because
+        //    doing so would fail to match items written by previous app
+        //    versions (which used `WhenUnlockedThisDeviceOnly`). By
+        //    matching on service+account, the update also doubles as a
+        //    one-time migration: the accessibility attribute is itself
+        //    updated to the new value (Apple supports updating
+        //    `kSecAttrAccessible` via SecItemUpdate on iOS 4+).
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key
+        ]
+        // Update both the value AND the accessibility/synchronizable
+        // attributes — this is what migrates legacy items to the new
+        // security configuration on the next save().
+        let updateAttributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: accessible,
+            kSecAttrSynchronizable as String: kCFBooleanFalse as Any
+        ]
+        let updateStatus = SecItemUpdate(
+            query as CFDictionary,
+            updateAttributes as CFDictionary
+        )
+        if updateStatus == errSecSuccess {
+            return
+        }
+        // errSecItemNotFound → no existing item; fall through to add.
+        // Any other error (e.g. errSecMissingEntitlement -34018 on
+        // unsigned simulator builds) → fall back to in-memory store.
+        if updateStatus != errSecItemNotFound {
+            storeInFallback(token)
+            return
+        }
+
+        // 2) No existing item — add a new one. We explicitly state
+        //    `kSecAttrSynchronizable: false` for defence in depth:
+        //    the `*ThisDeviceOnly` accessibility class already
+        //    disables iCloud Keychain sync, but being explicit
+        //    guards against future regressions and documents the
+        //    intent for security reviewers.
+        let addAttributes: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: key,
             kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            kSecAttrAccessible as String: accessible,
+            kSecAttrSynchronizable as String: kCFBooleanFalse as Any
         ]
-        let status = SecItemAdd(attributes as CFDictionary, nil)
-        if status == errSecSuccess { return }
+        let addStatus = SecItemAdd(addAttributes as CFDictionary, nil)
+        if addStatus == errSecSuccess {
+            return
+        }
         // SecItemAdd failed (typically -34018 errSecMissingEntitlement
-        // on the unsigned iOS Simulator builds used in CI). Fall back
-        // to the in-memory store so callers still observe save/load
-        // round-trips.
+        // on the unsigned iOS Simulator builds used in CI, or
+        // errSecDuplicateItem if a concurrent writer beat us between
+        // the update and the add). Fall back to the in-memory store
+        // so callers still observe save/load round-trips.
         storeInFallback(token)
     }
 

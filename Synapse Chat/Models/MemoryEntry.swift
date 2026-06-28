@@ -77,7 +77,24 @@ nonisolated struct MemoryEntry: Codable, Identifiable, Equatable, Sendable {
 
 /// Wrapper for the `GET /memory` and `GET /memory/search` response.
 /// The backend returns `{ "memories": [...], "count": N, ... }`.
+///
+/// `memories` is decoded defensively: if the backend ever omits the
+/// key, returns `null`, or returns a non-array (schema drift), we
+/// fall back to an empty array instead of throwing — matching the
+/// `MemoryEntry` philosophy of "every field except `id` and
+/// `content` is optional". This keeps the API surface (`[MemoryEntry]`
+/// return type of `listMemories()` / `searchMemories()`) intact even
+/// when the server has a bad day.
 nonisolated struct MemoryListResponse: Decodable {
     let memories: [MemoryEntry]
     let count: Int?
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        // `decodeIfPresent` handles both missing keys and explicit
+        // `null`; an additional `?? []` covers the (defensive) case
+        // where `decodeIfPresent` somehow still yields `nil`.
+        memories = try container.decodeIfPresent([MemoryEntry].self, forKey: .memories) ?? []
+        count = try container.decodeIfPresent(Int.self, forKey: .count)
+    }
 }

@@ -30,11 +30,15 @@ client exists.
    features the web client cannot do:
 
      • Push notifications via APNs (lock-screen inline reply)
+       — iOS/iPadOS only; tvOS does not support third-party APNs.
      • UIDocumentPickerViewController for file attachments
-     • Background fetch (BGProcessingTask) for message pre-load
-     • Keychain Services for secure token storage
+     • Background fetch (UIBackgroundModes = fetch) for adaptive
+       polling of new messages every 30 s while in the background
+     • Keychain Services for secure token storage (JWT + Mind Key)
      • Apple TV target with focus-engine navigation
-     • Local SwiftData cache for offline reading
+     • Local cache (CachesDirectory + UserDefaults) for offline
+       reading — no Core Data / SwiftData stack; see
+       `documentation/architecture.md` Persistenz section.
 
    The web client at synapse.schaefer.zone is a separate product with
    a different codebase (TypeScript + React). This iOS app is hand-coded
@@ -42,7 +46,8 @@ client exists.
    ```
 
 3. **Add an "About this app" screen** in Settings showing the build
-   number and native framework versions (SwiftUI, SwiftData, etc.).
+   number and native framework versions (SwiftUI, Foundation, Security,
+   UserNotifications).
 4. **If still rejected**: appeal via the Resolution Center with a screen
    recording showing the native features in action. Include the bundle's
    binary listing (`nm` output) proving no `WKWebView` symbol is present.

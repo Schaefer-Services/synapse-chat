@@ -82,8 +82,8 @@ struct RegisterView: View {
                         .textContentType(.emailAddress)
                         #if os(iOS)
                         .keyboardType(.emailAddress)
-                        .autocapitalization(.none)
-                        .disableAutocorrection(true)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
                         #endif
                         .textFieldStyle(.roundedBorder)
                         .focused($focusedField, equals: .email)
@@ -93,7 +93,7 @@ struct RegisterView: View {
                         .accessibilityHint(NSLocalizedString("register.accessibility.email_hint", comment: ""))
                         .accessibilityIdentifier("register.email")
                         .onChange(of: email) { _ in
-                            if localError != nil { localError = nil }
+                            clearTransientErrors()
                         }
 
                     SecureField(LocalizedStringKey("register.password_placeholder"), text: $password)
@@ -105,6 +105,9 @@ struct RegisterView: View {
                         .accessibilityLabel(NSLocalizedString("register.accessibility.password", comment: ""))
                         .accessibilityHint(NSLocalizedString("register.accessibility.password_hint", comment: ""))
                         .accessibilityIdentifier("register.password")
+                        .onChange(of: password) { _ in
+                            clearTransientErrors()
+                        }
 
                     // Password strength indicator
                     if !password.isEmpty {
@@ -120,6 +123,9 @@ struct RegisterView: View {
                         .accessibilityLabel(NSLocalizedString("register.accessibility.confirm_password", comment: ""))
                         .accessibilityHint(NSLocalizedString("register.accessibility.confirm_password_hint", comment: ""))
                         .accessibilityIdentifier("register.confirmPassword")
+                        .onChange(of: confirmPassword) { _ in
+                            clearTransientErrors()
+                        }
 
                     // Password match indicator
                     if !confirmPassword.isEmpty && password != confirmPassword {
@@ -147,6 +153,9 @@ struct RegisterView: View {
                         .accessibilityLabel(NSLocalizedString("register.accessibility.display_name", comment: ""))
                         .accessibilityHint(NSLocalizedString("register.accessibility.display_name_hint", comment: ""))
                         .accessibilityIdentifier("register.displayName")
+                        .onChange(of: displayName) { _ in
+                            clearTransientErrors()
+                        }
 
                     Button {
                         Task { await submit() }
@@ -242,11 +251,43 @@ struct RegisterView: View {
             }
         }
         #endif
-        .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                focusedField = .email
+        .task {
+            // Focus the email field on first appear so the user can
+            // start typing immediately.
+            //
+            // `.task` + `Task.sleep` is cancellable when the view
+            // disappears (e.g. if the user immediately swipes the cover
+            // down), unlike `DispatchQueue.main.asyncAfter` which fires
+            // unconditionally and can re-focus a field in a window that
+            // is no longer key.
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            focusedField = .email
+        }
+        .onChange(of: auth.isAuthenticated) { isAuth in
+            // Auto-dismiss the Register cover the instant registration
+            // succeeds. `AuthManager.register()` flips
+            // `isAuthenticated` to `true` on success; without this
+            // observer the cover would stay open and the user would see
+            // the registration form on top of the already-rendered
+            // ChatView.
+            if isAuth {
+                dismiss()
             }
         }
+    }
+
+    /// Clears every transient error surface (local validation error,
+    /// rate-limit cooldown message, and the shared `AuthManager.error`)
+    /// so a stale message from a previous failed attempt doesn't keep
+    /// displaying while the user is mid-correction.
+    ///
+    /// Mirrors `LoginView.clearTransientErrors()` so both auth screens
+    /// behave consistently: any edit clears the banner, the next submit
+    /// repopulates it if there's still a problem.
+    private func clearTransientErrors() {
+        if localError != nil { localError = nil }
+        if rateLimitMessage != nil { rateLimitMessage = nil }
+        if auth.error != nil { auth.error = nil }
     }
 
     // MARK: - Password Strength

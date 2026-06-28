@@ -350,13 +350,241 @@ final class LocalizationTests: XCTestCase {
             return
         }
         let enDict = try parseStringsFile(at: enURL)
-        // As of the i18n completeness fix, every language file has 226 keys.
+        // As of the Settings & Memory review, every language file has
+        // 255 keys (226 baseline + 29 keys added for the review's
+        // accessibility, FilePreview fallback, and MindManagement
+        // alert-state fixes).
         // If you add a new key, bump this number and add translations to
         // all 20 language files.
-        XCTAssertGreaterThanOrEqual(enDict.count, 226,
+        XCTAssertGreaterThanOrEqual(enDict.count, 255,
             """
             English Localizable.strings has only \(enDict.count) keys, \
-            expected ≥ 226. Did a key get accidentally removed?
+            expected ≥ 255. Did a key get accidentally removed?
             """)
+    }
+
+    // MARK: - Test-Coverage Review additions (Zyklus H)
+
+    /// Test 7: every `.strings` file must be parseable as valid UTF-8.
+    /// The existing `parseStringsFile` helper already assumes UTF-8 —
+    /// if a future translator's editor saves the file as UTF-16 or
+    /// latin-1, the silent fall-through to `nil` would mask the
+    /// regression as "no translations found". This test surfaces the
+    /// encoding mismatch explicitly.
+    func testAllStringsFilesAreValidUTF8() throws {
+        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
+        var failures: [String] = []
+        for lang in Self.supportedLanguages {
+            guard let url = stringsFileURL(for: lang) else {
+                failures.append("\(lang): file not found")
+                continue
+            }
+            let data = try Data(contentsOf: url)
+            guard String(data: data, encoding: .utf8) != nil else {
+                failures.append("\(lang): not valid UTF-8 (\(url.lastPathComponent))")
+                continue
+            }
+            // Also reject files starting with a UTF-8 BOM — Xcode's
+            // `.strings` parser is tolerant of BOMs but `parseStringsFile`
+            // is not, and the convention is BOM-less UTF-8.
+            if data.starts(with: [0xEF, 0xBB, 0xBF]) {
+                failures.append("\(lang): has a UTF-8 BOM — strip it (Xcode prefers BOM-less)")
+            }
+        }
+        XCTAssertTrue(failures.isEmpty,
+                      """
+                      Invalid UTF-8 / BOM in .strings files:
+                      \(failures.joined(separator: "\n"))
+                      """)
+    }
+
+    /// Test 8: no single language file may contain a duplicate key.
+    /// The existing `testAllLanguageFilesHaveSameKeySet` checks
+    /// `keys.count == dict.count` per language but only as an
+    /// `XCTAssertEqual` continuation inside a loop — a failure there
+    /// aborts the loop and the diagnostic is terse. This test isolates
+    /// the duplicate-key check so a regression produces a clear,
+    /// actionable message that names the offending key.
+    func testNoDuplicateKeysInAnyStringsFile() throws {
+        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
+        var failures: [String] = []
+        for lang in Self.supportedLanguages {
+            guard let url = stringsFileURL(for: lang) else { continue }
+            // Re-parse with a deliberate overwrite so we can detect
+            // duplicates by tracking which keys appear more than once.
+            let data = try Data(contentsOf: url)
+            guard let content = String(data: data, encoding: .utf8) else { continue }
+
+            // Use the same regex as `parseStringsFile` so the test
+            // stays in sync with the production parser.
+            let pattern = #"^"([^"\\]*(?:\\.[^"\\]*)*)"\s*=\s*"([^"\\]*(?:\\.[^"\\]*)*)"\s*;"#
+            let regex = try NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines])
+            let ns = content as NSString
+            let range = NSRange(location: 0, length: ns.length)
+
+            var seen: Set<String> = []
+            var duplicates: Set<String> = []
+            regex.enumerateMatches(in: content, options: [], range: range) { match, _, _ in
+                guard let match = match, match.numberOfRanges >= 2 else { return }
+                let key = ns.substring(with: match.range(at: 1))
+                if seen.contains(key) { duplicates.insert(key) }
+                seen.insert(key)
+            }
+            if !duplicates.isEmpty {
+                failures.append("\(lang): duplicate keys — \(duplicates.sorted().joined(separator: ", "))")
+            }
+        }
+        XCTAssertTrue(failures.isEmpty,
+                      """
+                      Duplicate keys in .strings files (the LAST definition wins, \
+                      silently masking earlier ones):
+                      \(failures.joined(separator: "\n"))
+                      """)
+    }
+
+    /// Test 9: format-specifier parity. Every translation of a key
+    /// that contains a `%@`, `%d`, `%ld`, etc. in English MUST contain
+    /// the same set of format specifiers — otherwise `String(format:)`
+    /// will crash or produce garbage at runtime. This catches the
+    /// classic "translator dropped the %@ by accident" bug.
+    func testFormatSpecifiersMatchAcrossTranslations() throws {
+        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
+        guard let enURL = stringsFileURL(for: "en") else {
+            XCTFail("English Localizable.strings not found")
+            return
+        }
+        let enDict = try parseStringsFile(at: enURL)
+
+        // Extract every printf-style specifier from a value. We treat
+        // `%@`, `%d`, `%ld`, `%lld`, `%f`, `%.1f`, `%i`, `%u`, etc. as
+        // specifiers, AND the positional forms `%1$@`, `%2$d`. The
+        // exact set is matched by a permissive regex and the sorted
+        // array of matches is compared across languages.
+        let specifierPattern = #"%(\d+\$)?[\d\-.]*[dsfliouxX@]"#
+        let regex = try NSRegularExpression(pattern: specifierPattern, options: [])
+        func specifiers(_ value: String) -> [String] {
+            let ns = value as NSString
+            let range = NSRange(location: 0, length: ns.length)
+            return regex.matches(in: value, options: [], range: range)
+                .map { ns.substring(with: $0.range) }
+                .sorted()
+        }
+
+        var failures: [String] = []
+        for lang in Self.supportedLanguages where lang != "en" {
+            guard let url = stringsFileURL(for: lang) else { continue }
+            let dict = try parseStringsFile(at: url)
+            for (key, enValue) in enDict {
+                guard let translated = dict[key] else { continue }
+                let enSpecs = specifiers(enValue)
+                guard !enSpecs.isEmpty else { continue }  // skip keys without specifiers
+                let translatedSpecs = specifiers(translated)
+                if enSpecs != translatedSpecs {
+                    failures.append("""
+                    \(lang).\(key): EN has \(enSpecs) but \(lang) has \(translatedSpecs)
+                    """)
+                }
+            }
+        }
+        XCTAssertTrue(failures.isEmpty,
+                      """
+                      Format-specifier mismatch across translations (causes runtime \
+                      crashes / garbage output with String(format:)):
+                      \(failures.joined(separator: "\n"))
+                      """)
+    }
+
+    /// Test 10: key naming convention. Every key in the English file
+    /// must match the project's dotted-lowercase convention
+    /// (`section.label`, `error.code`, etc.). A key like "Cancel" or
+    /// "Save" would be a SwiftUI `Text("Cancel")` call that bypasses
+    /// localization entirely — the test catches accidental drift toward
+    /// raw-string keys.
+    func testKeyNamingConventionIsLowercaseDotted() throws {
+        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
+        guard let enURL = stringsFileURL(for: "en") else {
+            XCTFail("English Localizable.strings not found")
+            return
+        }
+        let enDict = try parseStringsFile(at: enURL)
+
+        // Valid pattern: starts with lowercase letter, contains only
+        // lowercase letters / digits / dots / underscores, has at
+        // least one dot to enforce namespacing.
+        let pattern = #"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$"#
+        let regex = try NSRegularExpression(pattern: pattern, options: [])
+        let offenders = enDict.keys.filter { key in
+            let ns = key as NSString
+            let range = NSRange(location: 0, length: ns.length)
+            return regex.firstMatch(in: key, options: [], range: range) == nil
+        }.sorted()
+        XCTAssertTrue(offenders.isEmpty,
+                      """
+                      \(offenders.count) localization key(s) do not follow the \
+                      lowercase-dotted convention (e.g. "settings.theme"):
+                      \(offenders.joined(separator: "\n"))
+
+                      Fix: rename the key(s) in every .strings file. Raw-string \
+                      keys (e.g. "Cancel") bypass the localization lookup and \
+                      always render the literal English text.
+                      """)
+    }
+
+    /// Test 11: no translation value may be the literal empty string
+    /// OR consist only of whitespace. The existing
+    /// `testNoEmptyTranslationValues` covers truly empty, but a value
+    /// like "   " (three spaces) would slip through and render as a
+    /// blank label in the UI — confusing for users and indistinguishable
+    /// from a missing translation.
+    func testNoWhitespaceOnlyTranslationValues() throws {
+        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
+        var failures: [String] = []
+        for lang in Self.supportedLanguages {
+            guard let url = stringsFileURL(for: lang) else { continue }
+            let dict = try parseStringsFile(at: url)
+            let whitespaceOnly = dict
+                .filter { !$0.value.isEmpty && $0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                .map { $0.key }
+                .sorted()
+            if !whitespaceOnly.isEmpty {
+                failures.append("\(lang): whitespace-only values — \(whitespaceOnly.joined(separator: ", "))")
+            }
+        }
+        XCTAssertTrue(failures.isEmpty,
+                      """
+                      Whitespace-only translation values found (renders as a blank \
+                      label, indistinguishable from a missing translation):
+                      \(failures.joined(separator: "\n"))
+                      """)
+    }
+
+    /// Test 12: no translation value may contain a literal `${...}` or
+    /// `%@` placeholder that wasn't substituted at runtime. This
+    /// catches the case where a developer added a translation like
+    /// `"Welcome, ${name}!"` (JS template syntax) instead of the
+    /// Swift-idiomatic `"Welcome, %@!"`. The `${...}` form would be
+    /// shown verbatim to the user.
+    func testNoUnsubstitutedJavaScriptStylePlaceholders() throws {
+        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
+        var failures: [String] = []
+        let pattern = #"\$\{[^}]+\}"#
+        let regex = try NSRegularExpression(pattern: pattern, options: [])
+        for lang in Self.supportedLanguages {
+            guard let url = stringsFileURL(for: lang) else { continue }
+            let dict = try parseStringsFile(at: url)
+            for (key, value) in dict {
+                let ns = value as NSString
+                let range = NSRange(location: 0, length: ns.length)
+                if regex.firstMatch(in: value, options: [], range: range) != nil {
+                    failures.append("\(lang).\(key): contains \${...} — use %@ / %d instead")
+                }
+            }
+        }
+        XCTAssertTrue(failures.isEmpty,
+                      """
+                      JavaScript-style \${...} placeholders found (renders verbatim \
+                      — Swift uses %@ / %d for substitution):
+                      \(failures.joined(separator: "\n"))
+                      """)
     }
 }

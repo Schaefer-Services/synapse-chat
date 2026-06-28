@@ -122,24 +122,24 @@
         <section class="field">
             <header class="field-head">
                 <span class="field-name">Description</span>
-                <span class="field-limit"><span class="count">3733</span> / 4000</span>
+                <span class="field-limit"><span class="count">3983</span> / 4000</span>
             </header>
             <div class="field-body">Synapse Chat is the native Apple client for your own Synapse AI server — a fast, private, and beautifully designed chat experience with your personal AI assistant.
 
-REAL-TIME AI CHAT
-Stream responses token-by-token, with full Markdown rendering including code blocks with syntax highlighting, tables, lists, and inline images. Continue typing your next message while the AI is still generating — no waiting, no awkward pauses.
+AI CHAT
+Type a message, hit send, and your AI assistant responds in the same chat thread. The app polls the Synapse server adaptively for new replies — every 3 seconds while you're actively chatting, every 10 seconds when idle, and every 30 seconds in the background. Message history is scrollable, and pull-to-refresh fetches the latest 200 messages.
 
 PUSH NOTIFICATIONS
-Get an instant alert the moment your AI replies, even when the app is closed. Tap to jump straight into the conversation, or long-press to reply inline from the lock screen. Each device manages its own push settings, so you decide exactly where and when alerts arrive.
+Get an instant alert the moment your AI replies, even when the app is closed. Tap to jump into the conversation, or long-press to reply inline from the lock screen. Each device manages its own push settings. (Push is supported on iPhone, iPad, and Mac; Apple TV does not support APNs push for third-party apps.)
 
 MULTI-DEVICE SYNC
-Start a conversation on your iPhone during your morning commute, continue it on your Mac at the office, and review the thread on Apple TV in the evening. Every device signed into the same account stays in sync via automatic 3-second polling — your messages and the AI's replies appear across all devices within seconds.
+Start a conversation on your iPhone during your morning commute, continue it on your Mac at the office, and review the thread on Apple TV in the evening. Every device signed into the same account stays in sync via adaptive HTTP polling — your messages and the AI's replies appear across all devices within seconds.
 
 FILE ATTACHMENTS
-Drop in a PDF, an image, a CSV, or a Word document and your AI reads it in context. Ask it to summarize, extract key points, translate, or rewrite — no copy-pasting required. Files up to 10 MB per attachment are supported across all common formats. Tap any received attachment to preview it instantly with QuickLook.
+Drop in a PDF, an image, a CSV, or a Word document and your AI reads it in context. Ask it to summarize, extract key points, translate, or rewrite — no copy-pasting required. Files up to 10 MB per attachment are supported across all common formats. The app checks the file size locally before uploading, so oversized files are rejected instantly without wasting data. Tap any received attachment to preview it instantly with QuickLook.
 
 REPLIES AND QUOTES
-Swipe right on any message to reply to it specifically. The original message shows up as a quote banner above the input field, and the AI treats your reply as a continuation of that thread — perfect for non-linear conversations or revisiting an earlier point.
+Long-press any message to reply to it specifically. The original message shows up as a quote banner above the input field, and the AI treats your reply as a continuation of that thread — perfect for non-linear conversations or revisiting an earlier point.
 
 20 LANGUAGES OUT OF THE BOX
 Synapse Chat ships fully localized in English, German, Chinese (Simplified), Hindi, Spanish, French, Arabic, Portuguese, Russian, Japanese, Italian, Korean, Dutch, Polish, Turkish, Swedish, Vietnamese, Thai, Indonesian, and Ukrainian. The interface follows your device's system language by default, with optional per-app override in Settings.
@@ -148,7 +148,7 @@ DARK MODE DONE RIGHT
 A fully native dark appearance that respects your system setting — or pick Light, Dark, or Automatic manually. On Apple TV, Dark mode is the default for better readability on living-room displays.
 
 PRIVACY FIRST
-Your conversations never touch our servers. Synapse Chat is a client: it connects to a Synapse server of your choice (default: synapse.schaefer.zone) and all your chat history, account data, and push tokens live there. We don't track you, don't run analytics, and don't serve ads — there is no advertising SDK in the app, period.
+Your conversations never touch our servers. Synapse Chat is a client: it connects to a Synapse server of your choice (default: synapse.schaefer.zone) and all your chat history, account data, and push tokens live there. We don't track you, run analytics, or serve ads — there is no advertising SDK in the app.
 
 The app requests only the permissions it actually needs:
 - Email + password for sign-in.
@@ -157,12 +157,11 @@ It does NOT request access to your location, contacts, photos, camera, microphon
 
 KEY FEATURES AT A GLANCE
 - Native SwiftUI interface for iPhone, iPad, Mac, and Apple TV
-- Real-time streaming AI responses
-- Markdown rendering with code syntax highlighting
-- Push notifications with inline reply
-- File attachments up to 10 MB (PDF, images, Office docs, plain text)
-- Reply / quote to keep threads organised
-- Multi-device real-time sync
+- Adaptive polling chat (3 s active / 10 s idle / 30 s background)
+- Push notifications with inline reply (iPhone, iPad, Mac)
+- File attachments up to 10 MB
+- Reply / quote via long-press
+- Multi-device sync across iPhone, iPad, Mac, and Apple TV
 - Online status &amp; last-seen timestamps
 - 20-language localization
 - Dark, Light, and Automatic appearance

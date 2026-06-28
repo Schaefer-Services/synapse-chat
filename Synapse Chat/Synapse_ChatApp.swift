@@ -26,7 +26,17 @@ struct Synapse_ChatApp: App {
 
     @StateObject private var auth = AuthManager()
     @StateObject private var settings = SettingsViewModel()
-    @StateObject private var pushManager = PushManager()
+    /// Bug J1.1 / J12.1: Previously this created a *new* `PushManager()`
+    /// instance separate from `PushManager.shared`. The
+    /// `SynapseAppDelegate` forwards APNS tokens to `PushManager.shared`,
+    /// so the env-injected instance never received the device token,
+    /// `isPushRegistered` stayed `false` in the UI, and the
+    /// `UNUserNotificationCenter.delegate` was set twice (whoever was
+    /// constructed last won — meaning inline replies could route to an
+    /// instance with no JWT). Using `.shared` here means the App,
+    /// AppDelegate, and SwiftUI views all observe the exact same
+    /// `PushManager`, closing the loop end-to-end.
+    @StateObject private var pushManager = PushManager.shared
 
     #if os(iOS)
     @UIApplicationDelegateAdaptor(SynapseAppDelegate.self) private var appDelegate
@@ -45,7 +55,7 @@ struct Synapse_ChatApp: App {
             // created downstream returns canned offline responses.
             let config = URLSessionConfiguration.ephemeral
             config.protocolClasses = [UITestMockURLProtocol.self]
-            SynapseAPI.defaultSession = URLSession(configuration: config)
+            SynapseAPI.setDefaultSessionForUITests(URLSession(configuration: config))
         }
         #endif
     }
@@ -57,6 +67,13 @@ struct Synapse_ChatApp: App {
                 .environmentObject(settings)
                 .environmentObject(pushManager)
                 .preferredColorScheme(settings.theme.colorScheme)
+                // Apply the user's selected language to SwiftUI's
+                // `\.locale` environment so formatter-based views
+                // (dates, numbers, `.formatted(...)`) respect the
+                // choice. The `LanguageManager` swizzle handles
+                // `LocalizedStringKey` / `NSLocalizedString` lookups
+                // — this environment value covers the rest.
+                .environment(\.locale, Locale(identifier: settings.language))
                 .task {
                     #if DEBUG
                     if isUITestMockMode,

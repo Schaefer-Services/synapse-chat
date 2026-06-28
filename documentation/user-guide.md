@@ -3,7 +3,7 @@
 > Complete guide for users of Synapse Chat on iPhone, iPad, Mac, and Apple TV.
 
 **App version**: 1.0.0
-**Last updated**: 2025-06-25
+**Last updated**: 2026-06-25
 
 ---
 
@@ -178,11 +178,33 @@ Open settings via the **gear icon** in the top-left of the chat screen.
 |------------------------|---------------------------------------------------------------|
 | **Account**            | Shows your email and display name. Sign out from here.        |
 | **Mind Key**           | Enter your Synapse Mind Key to unlock memory browsing.        |
+| **Manage Minds**       | Create, list, and delete Minds (each Mind has its own key).  |
 | **Browse Memories**    | Search and verify AI memories (requires Mind Key).            |
 | **Appearance**         | Automatic / Light / Dark.                                     |
 | **Language**           | Override the system language with one of 20 supported.        |
 | **Push Notifications** | Toggle push for new AI replies on this device.                |
 | **Version**            | Current app build (visible in the About section).             |
+
+### Minds and Mind Keys
+
+The Synapse server organises long-term memories into **Minds**. Each Mind
+has its own **Mind Key** — a secret string that grants read access to that
+Mind's memories (used by the Browse Memories screen).
+
+1. Open **Settings → Manage Minds**.
+2. Tap **+** to create a new Mind. Enter a name and an optional
+   description.
+3. After creation, the Mind Key is displayed once with a
+   **Copy to Clipboard** button. **Save it now** — the app does not show
+   it again.
+4. Tap **Use this Mind & Close** to make the new Mind active for the
+   Memory Browser.
+5. To revoke a Mind, swipe-to-delete (or long-press → Delete). This is
+   irreversible and deletes **all memories** stored under that Mind.
+
+> If you only need to read memories from an existing Mind whose key you
+> already have, skip Manage Minds and paste the key directly into
+> **Settings → Mind Key**.
 
 ---
 

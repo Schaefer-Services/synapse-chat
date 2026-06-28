@@ -23,14 +23,43 @@ struct ChatView: View {
     @State private var isShowingSettings = false
     @FocusState private var inputIsFocused: Bool
 
+    /// True when the user is currently scrolled to (or near) the bottom of
+    /// the chat history. Used by `compatibleOnChange(of: viewModel.messages.count)`
+    /// to decide whether to auto-scroll on a new message.
+    ///
+    /// **Bug fix:** Previously, every change to `messages.count` triggered
+    /// `scrollToBottom`, which yanked the user back to the newest message
+    /// even if they had scrolled up to read older ones. Now we only
+    /// auto-scroll when `isPinnedToBottom` is `true`. The flag is updated
+    /// by `onPreferenceChange(BottomAnchorYPreferenceKey.self)` based on
+    /// the bottom anchor's position relative to the visible viewport.
+    ///
+    /// User-initiated sends force this to `true` (see `sendCurrentDraft`)
+    /// so the just-sent message and the agent's reply are always visible.
+    @State private var isPinnedToBottom: Bool = true
+    /// Cached height of the scroll view's visible viewport. Updated via
+    /// `onPreferenceChange(ScrollViewHeightPreferenceKey.self)`. Used to
+    /// compute `isPinnedToBottom` from the bottom anchor's Y position.
+    @State private var scrollViewHeight: CGFloat = 0
+
     var body: some View {
         NavigationView {
             VStack(spacing: 0) {
+                // Bug J10.5: Offline banner. Shown when the poll loop
+                // detects a transport-level failure (offline, DNS, TLS,
+                // timeout). Non-blocking — sits above the messages list
+                // so the user can still read existing history and
+                // scroll. Disappears automatically the moment a poll
+                // succeeds (see `ChatViewModel.pollForNewMessages`).
+                if viewModel.isOffline {
+                    offlineBanner
+                }
                 messagesList
                 Divider()
                 replyPreviewBar
                 inputBar
             }
+            .animation(.easeInOut(duration: 0.2), value: viewModel.isOffline)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -197,16 +226,42 @@ struct ChatView: View {
                     if viewModel.isSending {
                         sendingIndicator
                     }
-                    // Anchoring helper for autoscroll.
+                    // Anchoring helper for autoscroll. Also reports its
+                    // Y position in the `chatScroll` coordinate space so
+                    // we can detect when the user has scrolled away from
+                    // the bottom (and suppress auto-scroll in that case).
                     Color.clear
                         .frame(height: 1)
                         .id("bottomAnchor")
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear.preference(
+                                    key: BottomAnchorYPreferenceKey.self,
+                                    value: geo.frame(in: .named("chatScroll")).maxY
+                                )
+                            }
+                        )
                 }
                 .padding(.vertical, 8)
                 // Give the bottom anchor a little extra room so the last
                 // bubble isn't flush against the input bar divider.
                 .padding(.bottom, 4)
             }
+            // Named coordinate space so the bottom anchor's GeometryReader
+            // can report its position relative to the scroll view's visible
+            // viewport.
+            .coordinateSpace(name: "chatScroll")
+            .background(
+                GeometryReader { geo in
+                    // Track the scroll view's visible height. Combined
+                    // with the bottom anchor's Y, this lets us compute
+                    // whether the user is "pinned to bottom".
+                    Color.clear.preference(
+                        key: ScrollViewHeightPreferenceKey.self,
+                        value: geo.size.height
+                    )
+                }
+            )
             .background(Color.appBackground)
             // Tapping anywhere inside the messages list dismisses the
             // keyboard (replaces the iOS default "Done" button on the
@@ -224,11 +279,47 @@ struct ChatView: View {
                 // only fires on actual scroll drags.
                 inputIsFocused = false
             }
+            .onPreferenceChange(BottomAnchorYPreferenceKey.self) { bottomY in
+                // Don't evaluate pinned state until the scroll view's
+                // height has been measured. Before the first layout pass,
+                // `scrollViewHeight` is 0 and the comparison would always
+                // produce `pinned = (bottomY <= 100)` — which is wrong for
+                // any content taller than 100pt. Keeping the initial
+                // `isPinnedToBottom = true` ensures the first auto-scroll
+                // (on initial history load) fires correctly.
+                guard scrollViewHeight > 0 else { return }
+                // The bottom anchor's maxY in the chatScroll coordinate
+                // space equals the scroll view's visible height when the
+                // user is at the very bottom. When they've scrolled up,
+                // it's larger than the visible height. We use a 100 pt
+                // threshold so minor scroll drift (e.g. from keyboard
+                // animations) doesn't disable auto-scroll.
+                let pinned = bottomY <= scrollViewHeight + 100
+                // Only update @State when the value actually changes —
+                // this fires on every scroll frame, and SwiftUI's
+                // diffing won't optimise away same-value writes for
+                // @State the way it does for @Binding.
+                if pinned != isPinnedToBottom {
+                    isPinnedToBottom = pinned
+                }
+            }
+            .onPreferenceChange(ScrollViewHeightPreferenceKey.self) { height in
+                if height != scrollViewHeight {
+                    scrollViewHeight = height
+                }
+            }
             .refreshable {
                 await viewModel.loadHistory()
             }
             .compatibleOnChange(of: viewModel.messages.count) {
-                scrollToBottom(proxy: proxy)
+                // Only auto-scroll if the user is pinned to the bottom.
+                // If they've scrolled up to read older messages, don't
+                // yank them back down — they'll see a "new messages"
+                // affordance in a future iteration (or they can scroll
+                // down manually).
+                if isPinnedToBottom {
+                    scrollToBottom(proxy: proxy)
+                }
             }
         }
     }
@@ -334,13 +425,60 @@ struct ChatView: View {
     private var sendingIndicator: some View {
         HStack {
             TypingDotsView()
-            Text("chat.thinking")
+            // Bug J6.4: Distinguish "uploading a file" from "waiting
+            // for the agent's text reply". Both previously showed
+            // "Synapse is thinking…" — misleading during a multi-MB
+            // upload. The ViewModel now flips `isUploading = true`
+            // for the multipart request path; we read it here to
+            // switch the label.
+            Text(viewModel.isUploading
+                ? NSLocalizedString("chat.uploading", comment: "")
+                : NSLocalizedString("chat.thinking", comment: ""))
                 .font(.caption)
                 .foregroundColor(.secondary)
             Spacer()
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(viewModel.isUploading
+            ? NSLocalizedString("chat.uploading", comment: "")
+            : NSLocalizedString("chat.accessibility.ai_thinking", comment: ""))
+    }
+
+    /// Bug J10.6: Non-blocking banner shown when the poll loop detects
+    /// a transport-level network failure. Sits at the top of the chat
+    /// (below the navigation bar) so the user understands why new
+    /// messages aren't arriving — instead of assuming the app is
+    /// broken. Auto-dismisses when the next poll succeeds (the
+    /// ViewModel clears `isOffline = false`).
+    ///
+    /// Tapping the banner triggers an immediate `loadHistory()` so the
+    /// user can manually retry after toggling airplane mode / Wi-Fi.
+    private var offlineBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "wifi.slash")
+                .font(.callout)
+                .accessibilityHidden(true)
+            Text(LocalizedStringKey("chat.offline_banner"))
+                .font(.caption)
+            Spacer(minLength: 0)
+            Button {
+                Task { await viewModel.loadHistory() }
+            } label: {
+                Text(LocalizedStringKey("common.retry"))
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .accessibilityHint(NSLocalizedString("chat.accessibility.retry_offline_hint", comment: ""))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.orange.opacity(0.15))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(NSLocalizedString("chat.offline_banner", comment: ""))
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
 
     // MARK: - Reply preview bar
@@ -512,12 +650,46 @@ struct ChatView: View {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else {
             return
         }
+        // Bug J6.5 / J10.4: Capture the draft and pending files BEFORE
+        // the send, and only clear them on SUCCESS. Previously the
+        // draft and file chips were wiped the moment the user tapped
+        // Send — a network failure (offline, 5xx, expired JWT) would
+        // lose the user's typed text and selected attachments with no
+        // way to recover short of re-typing and re-attaching.
+        //
+        // We DO optimistically clear the input field so the user gets
+        // immediate visual feedback that the Send tap registered, then
+        // restore on failure. This matches iMessage/WhatsApp behaviour
+        // where a failed send shows the message with a "tap to retry"
+        // affordance — we restore to the input field instead because
+        // implementing per-message retry UI is a larger change.
+        //
+        // The reply context is captured/restored separately inside
+        // `ChatViewModel.sendMessage` / `sendFiles` (see the
+        // `capturedReplyTo` logic there).
+        isPinnedToBottom = true
+        // Optimistically clear so the UI feels responsive.
         draftText = ""
         pendingFiles = []
+
+        let success: Bool
         if files.isEmpty {
-            await viewModel.sendMessage(text)
+            success = await viewModel.sendMessage(text)
         } else {
-            await viewModel.sendFiles(text, files)
+            success = await viewModel.sendFiles(text, files)
+        }
+
+        if !success {
+            // Restore the draft and pending files so the user can
+            // retry by tapping Send again. The ViewModel has already
+            // surfaced the error via `viewModel.error` (which drives
+            // the existing alert) and restored `replyTo`.
+            draftText = text
+            pendingFiles = files
+            // Re-focus the input so the user can immediately edit
+            // and retry — without this they'd have to tap the field
+            // manually after the error alert dismisses.
+            inputIsFocused = true
         }
     }
 
@@ -617,6 +789,32 @@ struct ChatView_Previews: PreviewProvider {
 }
 #endif
 
+// MARK: - Scroll-position preference keys
+
+/// Reports the bottom anchor's `maxY` in the `chatScroll` coordinate
+/// space. Used together with `ScrollViewHeightPreferenceKey` to detect
+/// whether the user is currently scrolled to (or near) the bottom of the
+/// chat list — which in turn decides whether auto-scroll on new messages
+/// fires.
+///
+/// `defaultValue` is `+infinity` so that before the first layout pass the
+/// `reduce` function doesn't accidentally report a pinned-to-bottom state.
+private struct BottomAnchorYPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = .infinity
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = min(value, nextValue())
+    }
+}
+
+/// Reports the scroll view's visible viewport height. See
+/// `BottomAnchorYPreferenceKey` for usage.
+private struct ScrollViewHeightPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 // MARK: - onChange compatibility shim
 
 /// `onChange(of:perform:)` was deprecated in macOS 14.0 / iOS 17.0 in favour
@@ -624,9 +822,12 @@ struct ChatView_Previews: PreviewProvider {
 /// the right form at runtime so the codebase compiles cleanly on both
 /// macOS 15+ (where the new API is mandatory) and iOS 15-16 (where only the
 /// deprecated form is available). The action closure takes no parameters
-/// because every call site in this file only needs the "something changed"
-/// signal — the new values are read from the observed property directly.
-private extension View {
+/// because every call site only needs the "something changed" signal — the
+/// new values are read from the observed property directly.
+///
+/// Marked `internal` (not `private`) so other views in the module — notably
+/// `ContentView` — can reuse the same shim without duplicating it.
+extension View {
     @ViewBuilder
     func compatibleOnChange<V: Equatable>(of value: V, perform action: @escaping () -> Void) -> some View {
         if #available(iOS 17.0, macOS 14.0, *) {

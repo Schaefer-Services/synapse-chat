@@ -27,16 +27,16 @@ family in dark mode (the app's signature look).
 |---------------|-------------------------------------------------------------|
 | Background    | Solid `#0a0c10` with subtle radial glow at top              |
 | Headline      | "Chat with your AI"                                          |
-| Subheadline   | "Real-time answers, streaming token by token."               |
+| Subheadline   | "Adaptive polling, instant replies."                       |
 | Headline pos  | Top 18% of canvas                                            |
 | Phone mockup  | Centered, scaled to 72% of canvas height                     |
-| Phone screen  | Chat view with one user bubble ("Draft a reply to this email.") and one AI bubble ("Sure — here's a polished draft:") followed by a short Markdown code block. |
+| Phone screen  | Chat view with one user bubble ("Draft a reply to this email.") and one AI bubble ("Sure — here's a polished draft:") followed by a short plain-text draft. |
 | Status bar    | 9:41, Wi-Fi, 100% battery                                    |
 | Decorative    | Small "🧠 online" badge in chat header                       |
 
 ### Overlay text (above the device)
 - Top: **"Chat with your AI"** — bold, 64pt, white.
-- Below: **"Real-time answers, streaming token by token."** — 28pt, `#8a93a8`.
+- Below: **"Adaptive polling, instant replies."** — 28pt, `#8a93a8`.
 
 ---
 

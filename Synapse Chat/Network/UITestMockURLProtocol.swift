@@ -57,6 +57,40 @@ final class UITestMockURLProtocol: URLProtocol {
             ], url: url)
         }
 
+        // POST /register — succeeds unless `-UITestRegisterFails` was
+        // passed (returns 409 to simulate "email already exists").
+        // Returns the same shape as /login so AuthManager.register()
+        // can decode it directly into a logged-in session.
+        if path.hasSuffix("/register") && method == "POST" {
+            if ProcessInfo.processInfo.arguments.contains("-UITestRegisterFails") {
+                return error(status: 409, body: "{\"error\":\"exists\"}", url: url)
+            }
+            // Echo the email from the request body so the UI test can
+            // verify the registered user's email appears in the chat
+            // header / settings.
+            var email = "uitest@example.com"
+            var displayName: String? = "UI Test User"
+            if let body = request.httpBody,
+               let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+                if let e = json["email"] as? String { email = e }
+                // `display_name` may be null when the user skips it.
+                if let dn = json["display_name"] as? String { displayName = dn }
+                else { displayName = nil }
+            }
+            var user: [String: Any] = [
+                "id": "ui-test-user",
+                "email": email
+            ]
+            if let displayName = displayName {
+                user["display_name"] = displayName
+            }
+            return json([
+                "status": "registered",
+                "token": "ui-test-jwt-token",
+                "user": user
+            ], url: url)
+        }
+
         // POST /logout — always succeeds.
         if path.hasSuffix("/logout") && method == "POST" {
             return json(["status": "ok"], url: url)

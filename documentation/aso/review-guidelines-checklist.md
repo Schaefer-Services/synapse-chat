@@ -71,7 +71,7 @@
 |-------------------------------------------------------------------------------------|--------|
 | App provides substantial native functionality (not just a website wrapper).         | ✅     |
 | App is unique — not a duplicate of another app we've submitted.                     | ✅     |
-| Bundle ID `zone.schaefer.synapse-chat` is distinct.                                 | ✅     |
+| Bundle ID `de.schaefer-services.Synapse-Chat` is distinct.                          | ✅     |
 | No "multiple apps for the same feature" pattern.                                    | ✅     |
 | Server-side features (AI inference, push routing) are documented in review notes.   | ✅     |
 

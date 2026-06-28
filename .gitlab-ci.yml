@@ -36,7 +36,17 @@ variables:
 test:ios:
   stage: test
   tags: [macos-arm]
+  # Run on:
+  #   - every push to `main` (trunk-protection gate)
+  #   - every tag (release verification)
+  #   - every merge-request pipeline (per `documentation/development.md`:
+  #     "Die Pipeline muss vor dem Merge grün sein, und zwar sowohl für
+  #     den Feature-Branch als auch für den Merge-Result in `main`").
+  # Without the merge_request rule, MR authors could push broken Swift
+  # 6 concurrency / i18n regressions and the failure would only surface
+  # after merge — defeating the purpose of the MR review gate.
   rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_TAG
   before_script:

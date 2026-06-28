@@ -40,6 +40,33 @@
 //  MainActor. Setting `notificationCenter.delegate = self` from
 //  `init` is therefore safe.
 //
+//  Security review hardening
+//  -------------------------
+//  - `deviceToken` is no longer `@Published`. The raw APNS hex token is
+//    sensitive (anyone holding it can push to the device), so it
+//    should not be observable by arbitrary SwiftUI views. It's still
+//    `private(set)` readable for tests and for `unsubscribeFromSynapse`,
+//    but it does NOT appear in `objectWillChange` emissions. UIs that
+//    need to know whether push is active observe `isPushRegistered`
+//    instead.
+//  - `lastAPNsError` and `lastSubscriptionError` are published so the
+//    UI can surface APNS / subscription failures to the user instead
+//    of silently swallowing them.
+//  - `setDeviceToken(_:)` guards against empty `Data` so we never
+//    register an `apns://` (no-token) endpoint with the server.
+//  - The auto-subscribe `Task` spawned by `setDeviceToken` captures
+//    `self` weakly so test instances of `PushManager` are deallocated
+//    promptly.
+//  - `PushManager` observes `.synapseUserLoggedOut` and unsubscribes
+//    the device from the Synapse push gateway on logout, so the user
+//    stops receiving notifications for the account they just logged
+//    out of.
+//  - `registerForRemoteNotifications()` schedules a watchdog that
+//    surfaces a `lastAPNsError` if no token is delivered within a
+//    configurable timeout (default 10s). This makes a stuck APNS
+//    registration visible instead of leaving the user with no push
+//    and no explanation.
+//
 
 import Foundation
 import UserNotifications
@@ -75,21 +102,77 @@ final class PushManager: NSObject, ObservableObject {
     static let shared = PushManager()
 
     // MARK: - Published state
+    //
+    // SECURITY: `deviceToken` is intentionally NOT `@Published`. The raw
+    // APNS hex token is sensitive (anyone holding it can push arbitrary
+    // notifications to the device), so it must not be observable by
+    // arbitrary SwiftUI views. UIs that need to know whether push is
+    // active observe `isPushRegistered` instead. `deviceToken` is still
+    // `private(set)`-readable for tests and for `unsubscribeFromSynapse`,
+    // but it does not appear in `objectWillChange` emissions.
 
     @Published private(set) var isAuthorized: Bool = false
-    @Published private(set) var deviceToken: String?
+    /// True after a device token has been received AND successfully
+    /// subscribed to the Synapse push gateway. Bind this from the UI
+    /// to show "push is on" / "push is off".
+    @Published private(set) var isPushRegistered: Bool = false
+    /// Last error from APNS token registration (e.g. missing entitlement,
+    /// simulator not supported). `nil` when no error has occurred or
+    /// after a successful registration. Surfaced to the UI so the user
+    /// can act on it instead of being mystified by missing push.
+    @Published private(set) var lastAPNsError: String?
+    /// Last error from `subscribeToSynapse(token:)` (e.g. network
+    /// failure, server 5xx). `nil` when no error has occurred or after
+    /// a successful subscription. Surfaced to the UI so the user can
+    /// tap "retry" instead of being silently unsubscribed.
+    @Published private(set) var lastSubscriptionError: String?
+
+    /// The raw APNS device token as a hex string. Sensitive — must
+    /// not be displayed in the UI. `private(set)` so tests and
+    /// `unsubscribeFromSynapse` can read it, but external code
+    /// cannot mutate it.
+    private(set) var deviceToken: String?
 
     // MARK: - Dependencies
 
     private let api: SynapseAPI
     private let notificationCenter: UNUserNotificationCenter
 
+    /// How long to wait for APNS to deliver a token before surfacing
+    /// a timeout error on `lastAPNsError`. Defaults to 10s for
+    /// production; tests can pass a smaller value.
+    private let apnsTimeout: TimeInterval
+
+    /// Watchdog task that fires `lastAPNsError` if no token is
+    /// delivered within `apnsTimeout`. Cancelled by `setDeviceToken`.
+    ///
+    /// Marked `nonisolated(unsafe)` so it can be cancelled from
+    /// `deinit` (which is nonisolated on a `@MainActor` class). This
+    /// is safe because every other access (in `init`,
+    /// `registerForRemoteNotifications`, `setDeviceToken`) happens on
+    /// the MainActor, and `deinit` only runs when no other reference
+    /// to this instance exists — so there's no concurrent access.
+    nonisolated(unsafe) private var apnsWatchdog: Task<Void, Never>?
+
+    /// Token for the `.synapseUserLoggedOut` observer. Stored so we
+    /// can remove it in `deinit` (important for test instances that
+    /// are short-lived — without this they'd leak via NotificationCenter's
+    /// strong reference).
+    ///
+    /// Same `nonisolated(unsafe)` rationale as `apnsWatchdog`: written
+    /// once in `init` (on MainActor), read once in `deinit` (nonisolated).
+    nonisolated(unsafe) private var logoutObserver: NSObjectProtocol?
+
+    // MARK: - Designated init (used by `.shared` and by tests)
+
     init(
         api: SynapseAPI = SynapseAPI(),
-        notificationCenter: UNUserNotificationCenter = .current()
+        notificationCenter: UNUserNotificationCenter = .current(),
+        apnsTimeout: TimeInterval = 10
     ) {
         self.api = api
         self.notificationCenter = notificationCenter
+        self.apnsTimeout = apnsTimeout
         super.init()
         // Wire ourselves as the delegate so foreground presentation and
         // tap handling can be customised.
@@ -98,6 +181,29 @@ final class PushManager: NSObject, ObservableObject {
         // This MUST be called at launch (not lazily) so the category is
         // available before the first notification arrives.
         self.registerNotificationCategory()
+        // Observe logout so we can unsubscribe the device token from the
+        // Synapse push gateway. `queue: .main` ensures the handler runs
+        // on MainActor (where `PushManager` is isolated).
+        self.logoutObserver = NotificationCenter.default.addObserver(
+            forName: .synapseUserLoggedOut,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self = self else { return }
+            Task { @MainActor in
+                await self.handleUserLoggedOut()
+            }
+        }
+    }
+
+    nonisolated deinit {
+        // `NotificationCenter.default.removeObserver` is thread-safe;
+        // safe to call from non-isolated `deinit` of a `@MainActor`
+        // class.
+        if let observer = logoutObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        apnsWatchdog?.cancel()
     }
 
     // MARK: - Notification category registration (Bug B.1)
@@ -153,7 +259,30 @@ final class PushManager: NSObject, ObservableObject {
     /// Triggers APNS token registration. The system delivers the token
     /// asynchronously via `UIApplicationDelegate.application(_:didRegisterForRemoteNotificationsWithDeviceToken:)`,
     /// which the app forwards to `setDeviceToken(_:)`.
+    ///
+    /// Also schedules a watchdog: if no token is delivered within
+    /// `apnsTimeout` seconds, `lastAPNsError` is populated with a
+    /// timeout message so the user isn't left wondering why push
+    /// doesn't work.
     func registerForRemoteNotifications() {
+        // Cancel any prior watchdog (e.g. the user toggled push off
+        // and back on) before scheduling a fresh one.
+        apnsWatchdog?.cancel()
+        let timeout = apnsTimeout
+        apnsWatchdog = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            guard let self = self else { return }
+            // If a token arrived in the meantime, `setDeviceToken`
+            // will already have cancelled this Task — but double-check
+            // `deviceToken` defensively.
+            if self.deviceToken == nil {
+                self.lastAPNsError = NSLocalizedString(
+                    "push.apns.timeout",
+                    comment: "Shown when APNS hasn't delivered a token in time"
+                )
+            }
+        }
         DispatchQueue.main.async {
             UIApplication.shared.registerForRemoteNotifications()
         }
@@ -169,13 +298,50 @@ final class PushManager: NSObject, ObservableObject {
     /// Called by the app delegate (or by tests) when APNS hands back a
     /// device token. Converts the opaque `Data` blob to a hex string and
     /// stores it on `deviceToken`, then auto-subscribes to Synapse push.
+    ///
+    /// Empty `Data` is rejected — an empty token would produce an
+    /// `apns://` endpoint string that the server would either reject
+    /// or, worse, store as a "subscribe to nothing" entry that
+    /// silently swallows future notifications. Either way, surfacing
+    /// it as an error is safer than silently sending garbage.
     func setDeviceToken(_ token: Data) {
+        // The watchdog succeeded — cancel the timeout.
+        apnsWatchdog?.cancel()
+        apnsWatchdog = nil
+        // Clear any prior APNS error — we got a token.
+        lastAPNsError = nil
+
+        guard !token.isEmpty else {
+            lastAPNsError = NSLocalizedString(
+                "push.apns.empty_token",
+                comment: "Shown when APNS delivers an empty token"
+            )
+            #if DEBUG
+            print("[PushManager] setDeviceToken called with empty Data — ignoring")
+            #endif
+            return
+        }
+
         let hex = token.map { String(format: "%02x", $0) }.joined()
         deviceToken = hex
         // Auto-subscribe now that we have the token (Bug B.2 fix).
-        Task {
-            await subscribeToSynapse(token: hex)
+        // `[weak self]` so test instances of `PushManager` are
+        // deallocated promptly.
+        Task { [weak self] in
+            guard let self = self else { return }
+            await self.subscribeToSynapse(token: hex)
         }
+    }
+
+    /// Called by the app delegate when APNS registration fails.
+    /// Surfaces the error on `lastAPNsError` so the UI can show it.
+    func setAPNsRegistrationError(_ error: Error) {
+        apnsWatchdog?.cancel()
+        apnsWatchdog = nil
+        lastAPNsError = error.localizedDescription
+        #if DEBUG
+        print("[PushManager] APNS registration failed: \(error.localizedDescription)")
+        #endif
     }
 
     // MARK: - Synapse subscription
@@ -185,13 +351,20 @@ final class PushManager: NSObject, ObservableObject {
     /// `setDeviceToken(_:)` (or any string the caller wants to use).
     ///
     /// On iOS the endpoint is `apns://<token>` with empty Web Push keys.
+    ///
+    /// On success, `isPushRegistered` flips to `true` and
+    /// `lastSubscriptionError` is cleared. On failure,
+    /// `lastSubscriptionError` is populated so the UI can offer a
+    /// retry button. Errors are NOT silently swallowed.
     func subscribeToSynapse(token: String) async {
         let endpoint = "apns://\(token)"
         do {
             try await api.subscribePush(endpoint: endpoint, keysWithAuth: (p256dh: "", auth: ""))
+            isPushRegistered = true
+            lastSubscriptionError = nil
         } catch {
-            // Surface failures as a published flag if needed in future;
-            // for now we silently swallow so the caller doesn't crash.
+            isPushRegistered = false
+            lastSubscriptionError = error.localizedDescription
             #if DEBUG
             print("[PushManager] subscribe failed: \(error.localizedDescription)")
             #endif
@@ -199,15 +372,46 @@ final class PushManager: NSObject, ObservableObject {
     }
 
     /// Removes the current device from Synapse's push registry.
+    /// On success, `isPushRegistered` flips to `false`.
     func unsubscribeFromSynapse(token: String) async {
         let endpoint = "apns://\(token)"
         do {
             try await api.unsubscribePush(endpoint: endpoint)
+            isPushRegistered = false
+            // We deliberately DON'T clear `deviceToken` here — the
+            // APNS token is still valid and could be re-subscribed
+            // (e.g. user logs back in). It's only cleared on a full
+            // reset via `handleUserLoggedOut`.
         } catch {
+            // Unsubscribe failures are not user-actionable — the
+            // server may already have removed the subscription, or
+            // the network is down. Log in DEBUG but don't surface.
             #if DEBUG
             print("[PushManager] unsubscribe failed: \(error.localizedDescription)")
             #endif
         }
+    }
+
+    // MARK: - Logout handling
+
+    /// Called when `.synapseUserLoggedOut` is observed. Unsubscribes
+    /// the current device token from the Synapse push gateway so the
+    /// user stops receiving notifications for the account they just
+    /// logged out of.
+    ///
+    /// Note: the server's `/logout` endpoint SHOULD also invalidate
+    /// the subscription server-side, but we do this client-side as
+    /// defence in depth — if the server call failed (e.g. offline),
+    /// the device-side unsubscribe still happens on the next
+    /// successful network call to `/push/unsubscribe`.
+    private func handleUserLoggedOut() async {
+        guard let token = deviceToken else { return }
+        await unsubscribeFromSynapse(token: token)
+        // Clear the device token so we don't keep a stale token
+        // around. The next `setDeviceToken` (after the user logs
+        // back in) will repopulate it.
+        deviceToken = nil
+        isPushRegistered = false
     }
 
     // MARK: - Inline reply handling (Bug B.1)
@@ -220,6 +424,13 @@ final class PushManager: NSObject, ObservableObject {
     ///   - text: The user-typed reply text.
     ///   - messageId: The message ID to reply to (from `userInfo["message_id"]`),
     ///     or `nil` for a standalone message.
+    ///
+    /// **Bug J12.1:** After a successful inline reply, posts
+    /// `.synapsePushTapped` so the foreground chat refreshes
+    /// immediately. Without this, the user who replied via the lock
+    /// screen / notification banner would see their message only on
+    /// the next 3-second poll tick — giving the impression the reply
+    /// didn't land.
     func handleInlineReply(text: String, replyToMessageId: Int?) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -228,6 +439,15 @@ final class PushManager: NSObject, ObservableObject {
         // SynapseAPI, so we can await it from this @MainActor context.
         do {
             _ = try await api.sendMessage(content: trimmed, replyToId: replyToMessageId)
+            // Bug J12.1: Refresh the foreground chat so the user sees
+            // their reply immediately. `ChatView` observes this
+            // notification via `.onReceive(... .synapsePushTapped)`
+            // and calls `loadHistory()`. If the app is in the
+            // background, the observer is still wired but ChatView
+            // isn't rendering — the next foreground transition
+            // already triggers a poll via `setForegrounded(true)`,
+            // so this is a no-op in that case (no harm done).
+            NotificationCenter.default.post(name: .synapsePushTapped, object: nil)
         } catch {
             #if DEBUG
             print("[PushManager] inline reply send failed: \(error.localizedDescription)")

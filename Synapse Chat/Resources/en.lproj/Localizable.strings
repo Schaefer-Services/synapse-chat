@@ -158,6 +158,13 @@
 "settings.accessibility.mind_key_hint" = "Your Synapse server API key for memory access";
 "settings.accessibility.manage_minds_hint" = "Create, list, and delete Minds";
 "settings.accessibility.website_hint" = "Opens the Synapse website in your browser";
+"settings.accessibility.clear_mind_key_hint" = "Removes the stored Mind Key from this device";
+"settings.accessibility.save_mind_key_hint" = "Saves the entered Mind Key to this device";
+"settings.accessibility.browse_memories_hint" = "Opens the Memory Browser";
+"settings.accessibility.browse_memories_disabled_hint" = "Disabled — enter a Mind Key first";
+"settings.accessibility.language_hint" = "Changes the app's display language";
+"settings.accessibility.push_hint" = "Toggles push notifications for new agent replies";
+"settings.accessibility.sign_out_hint" = "Signs out and returns to the login screen";
 
 /* Memory browser */
 "memorybrowser.title" = "Memories";
@@ -193,6 +200,10 @@
 "memorybrowser.accessibility.mark_verified" = "Mark as verified";
 "memorybrowser.accessibility.revoke_hint" = "Removes human verification from this memory";
 "memorybrowser.accessibility.verify_hint" = "Marks this memory as human-verified";
+"memorybrowser.accessibility.refresh" = "Refresh memories";
+"memorybrowser.accessibility.refresh_hint" = "Reloads the memory list from the server";
+"memorybrowser.accessibility.retry_hint" = "Reloads the memory list from the server";
+"memorybrowser.accessibility.tags_prefix" = "Tags: %@";
 
 /* Mind management */
 "mindmanagement.title" = "Minds";
@@ -212,6 +223,11 @@
 "mindmanagement.accessibility.description_label_format" = "Description: %@";
 "mindmanagement.accessibility.key_available" = "Mind Key available";
 "mindmanagement.accessibility.key_not_available" = "Mind Key not available";
+"mindmanagement.accessibility.retry_hint" = "Reloads the Minds list from the server";
+"mindmanagement.accessibility.set_active_hint" = "Sets this Mind Key as the active key for the Memory Browser";
+"mindmanagement.accessibility.copy_key_hint" = "Copies the Mind Key to the clipboard";
+"mindmanagement.accessibility.delete_hint" = "Permanently deletes this Mind and all its memories";
+"mindmanagement.accessibility.is_active" = "Active Mind";
 "mindmanagement.set_active" = "Set as active ✓";
 "mindmanagement.use_mind" = "Use this Mind";
 "mindmanagement.copy_key" = "Copy Key";
@@ -228,16 +244,27 @@
 "mindmanagement.create.copy_clipboard" = "Copy to Clipboard";
 "mindmanagement.create.use_and_close" = "Use this Mind & Close";
 "mindmanagement.create.title" = "Create Mind";
+"mindmanagement.create.accessibility.create_hint" = "Creates a new Mind on the server";
 
 /* File preview */
 "filepreview.not_available" = "Preview not available on this platform.";
 "filepreview.opening_format" = "Opening %@…";
 "filepreview.opened_default" = "The file has been opened in your default application.";
+"filepreview.cannot_preview.title" = "Cannot Preview File";
+"filepreview.cannot_preview.description" = "QuickLook cannot preview this file type, but you can open it in another app.";
+"filepreview.open_in" = "Open In…";
+"filepreview.detail.name" = "Name";
+"filepreview.detail.size" = "Size";
+"filepreview.detail.type" = "Type";
+"filepreview.type.unknown" = "Unknown";
+"filepreview.type.generic_format" = "%@ file";
 
 /* Push notifications and rate-limit messages */
 "push.reply_placeholder" = "Type a reply…";
 "push.reply_failed_title" = "Reply failed";
 "push.reply_failed_body" = "Could not send your reply. Open the app to retry.";
+"push.apns.timeout" = "Push notifications could not be set up. Please try again from Settings.";
+"push.apns.empty_token" = "Received an empty push token from the system. Please try again.";
 "login.rate_limited.many_attempts" = "Too many failed attempts. Please wait %@ before retrying.";
 "login.rate_limited.multiple_attempts" = "Multiple failed attempts. Please wait %@ before retrying.";
 "login.rate_limited.wait" = "Please wait %@ before retrying.";
@@ -247,6 +274,8 @@
 "api.error.invalid_credentials" = "Invalid email or password.";
 "api.error.email_exists" = "An account with this email already exists.";
 "api.error.unauthorized" = "Session expired. Please log in again.";
+"api.error.mind_key_invalid" = "Mind Key is missing or invalid. Please select or create a Mind in Settings.";
+"api.error.invalid_url" = "Could not construct the request URL.";
 "api.error.not_found" = "Resource not found.";
 "api.error.rate_limited" = "Too many requests. Please try again in a moment.";
 "api.error.file_too_large" = "File too large (max %d MB).";
@@ -254,3 +283,23 @@
 "api.error.http_error" = "Server error (HTTP %d).";
 "api.error.network" = "Network error: %@";
 "api.error.decoding" = "Failed to parse server response: %@";
+
+/* User Journey review additions (Bug J3 / J4 / J6 / J10) */
+"chat.offline_banner" = "You're offline. Reconnecting…";
+"chat.uploading" = "Uploading…";
+"chat.accessibility.retry_offline_hint" = "Tries to reload the chat history now";
+"memorybrowser.no_mind_key.button" = "Go to Mind Key";
+"memorybrowser.accessibility.no_mind_key_button_hint" = "Returns to Settings so you can configure a Mind Key";
+"mindmanagement.create.copied" = "Copied";
+
+/* i18n review: extracted hardcoded Swift strings */
+"chat.error.read_file_format" = "Could not read file \"%@\": %@";
+"chat.error.open_file_format" = "Could not open \"%@\": %@";
+"chat.error.file_too_large_format" = "File '%@' is too large (max %d MB).";
+"chat.error.no_internet" = "No internet connection.";
+"chat.error.timeout" = "Request timed out. Please try again.";
+"login.rate_limited.duration_seconds" = "%ds";
+"login.rate_limited.duration_minutes_seconds" = "%dm %ds";
+"login.rate_limited.duration_minutes" = "%dm";
+"login.rate_limited.duration_hours_minutes" = "%dh %dm";
+"login.rate_limited.duration_hours" = "%dh";

@@ -2,15 +2,21 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>aps-environment</key>
-	<string>development</string>
+	<!--
+		APNs environment.
+
+		`development` is correct for TestFlight and debug builds signed
+		with a development certificate. The CI promotion step rewrites
+		this to `production` via `fastlane match` when archiving the
+		App Store release build — see `documentation/deployment.md`.
+
+		Only the canonical `com.apple.developer.aps-environment` key
+		is present. A duplicate unprefixed `aps-environment` entry was
+		removed — it is not a recognised entitlement key and was
+		silently ignored by the entitlements compiler, but its presence
+		caused confusion during reviews.
+	-->
 	<key>com.apple.developer.aps-environment</key>
 	<string>development</string>
-	<key>com.apple.developer.icloud-container-identifiers</key>
-	<array/>
-	<key>com.apple.developer.icloud-services</key>
-	<array>
-		<string>CloudKit</string>
-	</array>
 </dict>
 </plist>

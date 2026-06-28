@@ -11,8 +11,8 @@ Before you start in App Store Connect, make sure you have:
 
 - [ ] A paid **Apple Developer Program** membership ($99/year).
 - [ ] An **App ID** registered in the Developer Portal with:
-  - [ ] Bundle ID: `zone.schaefer.synapse-chat`
-  - [ ] Capabilities: Push Notifications, Keychain Sharing
+  - [ ] Bundle ID: `de.schaefer-services.Synapse-Chat`
+  - [ ] Capabilities: Push Notifications
   - [ ] Service: Apple Push Notification service (APNs)
 - [ ] A **provisioning profile** for App Store distribution.
 - [ ] A **distribution certificate** installed in Keychain.
@@ -31,7 +31,7 @@ Before you start in App Store Connect, make sure you have:
    | Platforms            | iOS, macOS, tvOS                   |
    | Name                 | Synapse Chat                       |
    | Primary Language     | English (U.S.)                     |
-   | Bundle ID            | zone.schaefer.synapse-chat         |
+   | Bundle ID            | de.schaefer-services.Synapse-Chat  |
    | SKU                  | synapse-chat-ios                   |
    | User Access          | Full Access                        |
 
@@ -173,7 +173,7 @@ Thank you for reviewing Synapse Chat.
 This is a client app for the Synapse AI server. To test:
 1. Sign in with the demo account above.
 2. You'll land in the chat list — open "Synapse Assistant".
-3. Type "Hello" — the AI will respond with streaming text.
+3. Type "Hello" — the AI will respond.
 4. To test file upload, tap the paperclip icon and pick any PDF.
 5. To test push: leave the app, ask a colleague to send a message via
    the web client at https://synapse.schaefer.zone.
@@ -239,6 +239,12 @@ See `documentation/aso/metadata.txt`:
 - Support URL: <https://synapse.schaefer.zone/support>
 - Marketing URL: <https://synapse.schaefer.zone>
 - Copyright: `© 2025 Schäfer Services`
+
+> Note: `de.schaefer-services.Synapse-Chat` is the bundle ID registered in
+> `project.pbxproj` and is required by App Store Connect — do NOT change
+> it. The previously documented `zone.schaefer.synapse-chat` was a
+> fictional placeholder that App Store Connect would reject as not
+> matching the App ID.
 
 ### Legal URLs
 
