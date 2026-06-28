@@ -3608,7 +3608,7 @@ final class Synapse_ChatTests: XCTestCase {
     ) -> ChatMessage {
         let resolvedContent = content ?? "msg \(id)"
         let resolvedCreatedAt = createdAt ?? (1_700_000_000 + id)
-        ChatMessage(
+        return ChatMessage(
             id: id,
             role: role,
             content: resolvedContent,
