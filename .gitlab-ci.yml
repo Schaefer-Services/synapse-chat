@@ -71,11 +71,27 @@ test:ios:
         exit 1
       fi
 
+      # Disable parallel test execution. The test suite uses
+      # `MockURLProtocol.handler` (a process-wide static var) and
+      # `LanguageManager.activeOverrideBundle` (also process-wide) to
+      # drive its offline mocks and to assert on NSLocalizedString
+      # output. With `-parallel-testing-enabled YES` (Xcode's default
+      # for simulator destinations), XCTest spins up multiple worker
+      # clones that race on these singletons — one worker's
+      # `MockURLProtocol.handler = { ... }` clobbers another's, and a
+      # `setLanguage("de")` in SettingsMemoryReviewTests makes the
+      # `MessageBubbleView.accessibilityLabel` assertions in
+      # LoginRegisterReviewTests observe German strings instead of
+      # English. The result is a flaky, ~50% random failure rate
+      # across 19 unit tests. Running tests serially within a single
+      # clone removes the race and matches the intent of the existing
+      # `setUp`/`tearDown` which already assume sequential execution.
       xcodebuild test \
         -project "Synapse Chat.xcodeproj" \
         -scheme "Synapse Chat" \
         -destination "platform=iOS Simulator,name=${SIM_NAME},OS=latest" \
         -only-testing:"Synapse ChatTests" \
+        -parallel-testing-enabled NO \
         -resultBundlePath "TestResults.xcresult" \
         CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
         2>&1 | tee test_output.log

@@ -95,6 +95,22 @@ private func makeMockSession() -> URLSession {
 /// Builds a `SynapseAPI` wired to the mock URLSession and a unique
 /// Keychain service (so tests never clash with production keychain items
 /// or with each other).
+///
+/// Both the JWT keychain AND the Mind-Key keychain are keyed by a
+/// per-call UUID. The previous version only isolated the JWT keychain
+/// and let `mindKeychain` fall through to its default
+/// `KeychainHelper(service: "synapse-chat", key: "mind-key")` — a
+/// SINGLE shared instance across every `makeMockAPI()` call. Any test
+/// that called `api.setMindKey(...)` (e.g.
+/// `testMemoryEndpoint401ThrowsMindKeyInvalid`) left the Mind Key in
+/// that shared store, polluting later tests that asserted
+/// `mindKey == nil` (e.g.
+/// `testMemoryEndpointWithoutMindKeyThrowsNotAuthenticated`). On the
+/// CI simulator the SecItem* calls fail with `errSecMissingEntitlement`,
+/// so the values actually live in `KeychainHelper.fallback` (a
+/// process-wide `NSMutableDictionary`); the unique service string here
+/// keys each test's Mind Key under a distinct entry in that fallback
+/// store, restoring hermeticity.
 private func makeMockAPI(service: String = "synapse-chat-test-\(UUID().uuidString)") -> SynapseAPI {
     let keychain = KeychainHelper(service: service, key: "auth-token")
     let mindKeychain = KeychainHelper(service: service, key: "mind-key")
