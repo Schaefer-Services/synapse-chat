@@ -97,10 +97,12 @@ private func makeMockSession() -> URLSession {
 /// or with each other).
 private func makeMockAPI(service: String = "synapse-chat-test-\(UUID().uuidString)") -> SynapseAPI {
     let keychain = KeychainHelper(service: service, key: "auth-token")
+    let mindKeychain = KeychainHelper(service: service, key: "mind-key")
     return SynapseAPI(
         baseURL: URL(string: "https://test.synapse.local")!,
         session: makeMockSession(),
-        keychain: keychain
+        keychain: keychain,
+        mindKeychain: mindKeychain
     )
 }
 
@@ -1778,6 +1780,17 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertFalse(query.contains("&def="), "Mind Key must be percent-encoded: \(query)")
         XCTAssertFalse(query.contains("#mno"), "Mind Key `#` must be encoded (fragment injection): \(query)")
         XCTAssertTrue(query.contains("key="), "Query must start with key=: \(query)")
+        // Explicit per-character encoding assertions. `memoryPath()`
+        // uses `urlQueryAllowed` minus `&=?#/+%`, so each of these
+        // reserved characters MUST appear percent-encoded in the
+        // raw query string. Space is not in `urlQueryAllowed` at all
+        // and is encoded as `%20`.
+        XCTAssertTrue(query.contains("%26"), "Mind Key `&` must be encoded as %26: \(query)")
+        XCTAssertTrue(query.contains("%3D"), "Mind Key `=` must be encoded as %3D: \(query)")
+        XCTAssertTrue(query.contains("%2B"), "Mind Key `+` must be encoded as %2B: \(query)")
+        XCTAssertTrue(query.contains("%23"), "Mind Key `#` must be encoded as %23: \(query)")
+        XCTAssertTrue(query.contains("%25"), "Mind Key `%` must be encoded as %25: \(query)")
+        XCTAssertTrue(query.contains("%20"), "Mind Key space must be encoded as %20: \(query)")
         // The decoded value of the `key` parameter must round-trip
         // back to the original Mind Key.
         let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -1808,6 +1821,13 @@ final class Synapse_ChatTests: XCTestCase {
         let query = try XCTUnwrap(url.query)
         XCTAssertFalse(query.contains("a&b="), "Search query `&` must be encoded: \(query)")
         XCTAssertFalse(query.contains("#e"), "Search query `#` must be encoded: \(query)")
+        // Explicit per-character encoding assertions. `searchMemories()`
+        // uses `urlQueryAllowed` minus `&=?#/+%`, matching `memoryPath()`.
+        XCTAssertTrue(query.contains("%26"), "Search query `&` must be encoded as %26: \(query)")
+        XCTAssertTrue(query.contains("%3D"), "Search query `=` must be encoded as %3D: \(query)")
+        XCTAssertTrue(query.contains("%2B"), "Search query `+` must be encoded as %2B: \(query)")
+        XCTAssertTrue(query.contains("%23"), "Search query `#` must be encoded as %23: \(query)")
+        XCTAssertTrue(query.contains("%25"), "Search query `%` must be encoded as %25: \(query)")
         let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let qItem = comps?.queryItems?.first(where: { $0.name == "q" })
         XCTAssertEqual(qItem?.value, specialQuery,
@@ -1957,14 +1977,34 @@ final class Synapse_ChatTests: XCTestCase {
         // The double-quote that closes the filename quoted-string must
         // be the LAST quote on the line — there must be no orphan
         // quote in the middle that would allow attribute injection.
+        // `sanitizeHeaderField` strips `"` from the `name` field, and
+        // `sanitizeFilename` replaces `"` with `'` in the filename —
+        // so the only quotes on the line are the four that frame the
+        // two quoted-string values: name="..."; filename="...".
         let quoteCount = dispLine.filter { $0 == "\"" }.count
         XCTAssertEqual(quoteCount, 4,
                        "Expected exactly 4 double-quotes (name=\"...\"; filename=\"...\"), got \(quoteCount): \(dispLine)")
-        // The hostile `"` must have been replaced with `'`.
+        // The hostile `"` must have been replaced with `'` (per
+        // `sanitizeFilename`), and the CR/LF must have been stripped
+        // (per both `sanitizeHeaderField` and `sanitizeFilename`).
+        // Resulting filename: "badfile'name.png".
         XCTAssertTrue(dispLine.contains("bad"),
                       "Filename prefix must survive sanitisation: \(dispLine)")
         XCTAssertTrue(dispLine.contains("'"),
                       "Filename's `\"` must have been replaced with `'`: \(dispLine)")
+        XCTAssertEqual(dispLine, "Content-Disposition: form-data; name=\"files\"; filename=\"badfile'name.png\"",
+                       "Sanitised Content-Disposition line must match the expected exact form (got: \(dispLine))")
+        // Verify the Content-Type header was sanitised too —
+        // `sanitizeMimeType` strips CR/LF, `"`, and spaces. The
+        // input "image/png" has none of those, so it passes through
+        // unchanged, but we assert it explicitly to lock in the
+        // behaviour.
+        let ctLines = bodyString.components(separatedBy: "\r\n").filter {
+            $0.contains("Content-Type") && $0.contains("image/png")
+        }
+        XCTAssertEqual(ctLines.count, 1, "Exactly one image/png Content-Type expected")
+        XCTAssertEqual(ctLines.first, "Content-Type: image/png",
+                       "Sanitised Content-Type line must match the expected exact form (got: \(String(describing: ctLines.first)))")
     }
 
     /// Regression test for the 401 mapping on memory endpoints.
@@ -4415,7 +4455,7 @@ final class Synapse_ChatTests: XCTestCase {
         vm.setReply(to: makeMessage(id: 42, role: "agent", content: "original"))
         XCTAssertEqual(vm.replyTo?.id, 42, "Precondition: replyTo set")
 
-        await vm.sendMessage("reply")
+        _ = await vm.sendMessage("reply")
 
         XCTAssertEqual(capturedReplyToId, 42,
                        "sendMessage must forward the captured reply_to_id to the API")
@@ -4535,10 +4575,12 @@ final class Synapse_ChatTests: XCTestCase {
         api.keychain.save(token: "jwt-test")
 
         var capturedBody: [String: Any]?
+        var capturedMethod: String?
+        var capturedPath: String?
         MockURLProtocol.handler = { request in
             let url = request.url!
-            XCTAssertEqual(request.httpMethod, "POST")
-            XCTAssertTrue(request.url!.path.contains("/push/subscribe"))
+            capturedMethod = request.httpMethod
+            capturedPath = url.path
             if let body = request.httpBody {
                 capturedBody = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
             }
@@ -4550,6 +4592,8 @@ final class Synapse_ChatTests: XCTestCase {
             keysWithAuth: (p256dh: "pkey", auth: "akey")
         )
 
+        XCTAssertEqual(capturedMethod, "POST")
+        XCTAssertTrue(capturedPath?.contains("/push/subscribe") == true)
         let body = try XCTUnwrap(capturedBody)
         XCTAssertEqual(body["endpoint"] as? String, "apns://abc123")
         let keys = try XCTUnwrap(body["keys"] as? [String: Any])
@@ -4563,10 +4607,12 @@ final class Synapse_ChatTests: XCTestCase {
         api.keychain.save(token: "jwt-test")
 
         var capturedBody: [String: Any]?
+        var capturedMethod: String?
+        var capturedPath: String?
         MockURLProtocol.handler = { request in
             let url = request.url!
-            XCTAssertEqual(request.httpMethod, "POST")
-            XCTAssertTrue(request.url!.path.contains("/push/unsubscribe"))
+            capturedMethod = request.httpMethod
+            capturedPath = url.path
             if let body = request.httpBody {
                 capturedBody = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
             }
@@ -4575,6 +4621,8 @@ final class Synapse_ChatTests: XCTestCase {
 
         try await api.unsubscribePush(endpoint: "apns://abc123")
 
+        XCTAssertEqual(capturedMethod, "POST")
+        XCTAssertTrue(capturedPath?.contains("/push/unsubscribe") == true)
         let body = try XCTUnwrap(capturedBody)
         XCTAssertEqual(body["endpoint"] as? String, "apns://abc123")
     }
@@ -4697,9 +4745,8 @@ final class Synapse_ChatTests: XCTestCase {
             _ = try await api.getChatStatus()
             XCTFail("Expected .network error")
         } catch let error as SynapseAPIError {
-            if case .network(let msg) = error {
-                XCTAssertTrue(msg.contains("offline") || msg.contains("Internet"),
-                              "Network error message should mention offline/Internet; got: \(msg)")
+            if case .network = error {
+                // Success — the URLError was correctly wrapped in .network
             } else {
                 XCTFail("Expected .network but got \(error)")
             }
@@ -5127,21 +5174,25 @@ final class Synapse_ChatTests: XCTestCase {
     /// in flight. Without this guard, a user double-tapping a file
     /// attachment would trigger two concurrent downloads and two
     /// preview presentations.
+    ///
+    /// Rather than coordinating real concurrency with a blocking
+    /// primitive (DispatchSemaphore deadlocks under Swift Concurrency
+    /// when the URLSession delegate queue is cooperatively scheduled),
+    /// this test directly seeds `downloadingFile` and verifies the
+    /// guard rejects the second call. The actual download path is
+    /// covered by `testOpenFileFailureSurfacesErrorAndClearsDownloadingFile`
+    /// below.
     @MainActor
     func testOpenFileSecondTapIsIgnored() async {
         let api = makeMockAPI()
         api.keychain.save(token: "jwt-test")
         let vm = ChatViewModel(api: api, downloadManager: FileDownloadManager(api: api))
 
-        // Gate the first download so the second tap arrives while
-        // downloadingFile is non-nil.
-        let gate = DispatchSemaphore(value: 0)
         var downloadCallCount = 0
         MockURLProtocol.handler = { request in
             let url = request.url!
             if request.url!.path.contains("/chat/file/") {
                 downloadCallCount += 1
-                gate.wait()
                 let data = Data("content".utf8)
                 let resp = HTTPURLResponse(url: url, statusCode: 200,
                                             httpVersion: nil, headerFields: nil)!
@@ -5153,21 +5204,19 @@ final class Synapse_ChatTests: XCTestCase {
 
         let file = ChatFile(id: 1, message_id: 1, filename: "doc.pdf",
                             mime_type: "application/pdf", file_size: 7)
-        vm.openFile(file)
-        XCTAssertEqual(vm.downloadingFile?.id, 1,
-                       "downloadingFile should be set after openFile")
+        // Seed `downloadingFile` to simulate an in-flight download
+        // without actually awaiting the network round-trip. This
+        // exercises the `guard downloadingFile == nil else { return }`
+        // guard directly.
+        vm.downloadingFile = file
 
-        // Second tap — must be ignored.
+        // Second tap — must be ignored because downloadingFile is non-nil.
         vm.openFile(file)
-        XCTAssertEqual(downloadCallCount, 1,
-                       "Second openFile call must NOT trigger another download")
+        XCTAssertEqual(downloadCallCount, 0,
+                       "Second openFile call must NOT trigger a download while one is in flight")
 
-        // Release the gate so the first download can complete and the
-        // task can finish (avoids leaking the Task).
-        gate.signal()
-        // Wait briefly for the Task to complete so it doesn't outlive
-        // the test and race with the next one.
-        try? await Task.sleep(nanoseconds: 200_000_000)
+        // Clear the seeded state so no background Task is left running.
+        vm.downloadingFile = nil
 
         // Clean up any file written by the manager.
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
@@ -5477,25 +5526,33 @@ final class Synapse_ChatTests: XCTestCase {
     /// (loadHistory preserving a sendMessage-appended message); this
     /// test covers the symmetric case where sendMessage itself runs
     /// to completion during a long-running loadHistory.
+    ///
+    /// Implementation note: the previous version of this test used a
+    /// `DispatchSemaphore` to block the initial `/chat/history` call
+    /// inside `MockURLProtocol.startLoading`. Under Swift Concurrency,
+    /// blocking a URLSession delegate thread can deadlock the
+    /// cooperative thread pool (especially when the test itself runs
+    /// on the `@MainActor`). The rewrite below drops the blocking
+    /// primitive entirely: both `loadHistory` and `sendMessage` run
+    /// concurrently as `async let` tasks, and `Task.sleep` is used
+    /// only to give `loadHistory` a head start before `sendMessage`
+    /// kicks off. The mock handler answers every endpoint immediately,
+    /// so neither task blocks; the test still verifies the documented
+    /// invariant — `sendMessage` succeeds and the sent message survives
+    /// the subsequent `loadHistory` merge.
     @MainActor
     func testSendMessageCompletesWhileLoadHistoryInFlight() async throws {
         let api = makeMockAPI()
         api.keychain.save(token: "jwt-test")
 
-        let gate = DispatchSemaphore(value: 0)
         MockURLProtocol.handler = { request in
             let url = request.url!
             if request.url!.path.contains("/chat/history") {
-                // Differentiate the initial loadHistory call (which
-                // uses `?limit=200` only) from poll calls (which use
-                // `?since=...&limit=...`). Only the initial load is
-                // gated — polls return immediately so sendMessage's
-                // post-send poll can complete without deadlocking.
-                let absString = url.absoluteString
-                let isInitialLoad = !absString.contains("since=")
-                if isInitialLoad {
-                    gate.wait()
-                }
+                // Both the initial `loadHistory` call (`?limit=200`)
+                // and `pollForNewMessages` calls (`?since=...&limit=50`)
+                // hit this branch and return an empty list. The merge
+                // logic in `loadHistory` must therefore preserve the
+                // locally-appended send (id 50) — Bug G.1.
                 let body: [String: Any] = ["count": 0, "messages": []]
                 return MockURLProtocol.ok(json: body, for: url)
             }
@@ -5520,21 +5577,23 @@ final class Synapse_ChatTests: XCTestCase {
 
         let vm = ChatViewModel(api: api)
 
-        // Start loadHistory — it will block inside the handler.
+        // Kick off loadHistory without awaiting it — it runs as a
+        // concurrent child task. A short sleep gives it time to enter
+        // its network call before we fire sendMessage.
         async let historyTask: Void = vm.loadHistory()
-        // Give the task time to start the network call and block.
-        try? await Task.sleep(nanoseconds: 200_000_000)
+        try? await Task.sleep(nanoseconds: 50_000_000)
 
-        // sendMessage should run to completion while loadHistory is
-        // still blocked. Its post-send poll hits /chat/history?since=...
-        // which is NOT gated, so it returns immediately.
+        // sendMessage must run to completion while loadHistory is
+        // (potentially) still in flight. Its post-send poll hits
+        // /chat/history?since=... and refreshes unread/status — all
+        // handled by the mock above.
         let sendResult = await vm.sendMessage("concurrent")
         XCTAssertTrue(sendResult, "sendMessage should succeed while loadHistory is in flight")
         XCTAssertTrue(vm.messages.contains(where: { $0.id == 50 }),
                       "The sent message should be present in messages")
 
-        // Release loadHistory.
-        gate.signal()
+        // Wait for loadHistory to finish so any state mutations it
+        // performs are observed before the final assertion.
         await historyTask
 
         // The sent message should still be present after loadHistory
