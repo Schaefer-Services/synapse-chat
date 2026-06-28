@@ -183,7 +183,7 @@ final class LoginRateLimiter {
             let domain = nfc[atIndex...]
             if let plusIndex = localPart.firstIndex(of: "+") {
                 let stripped = localPart[..<plusIndex]
-                normalized = stripped + domain
+                normalized = String(stripped) + String(domain)
             }
         }
 
