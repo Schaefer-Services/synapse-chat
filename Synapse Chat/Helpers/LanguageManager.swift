@@ -97,7 +97,9 @@ final class LanguageManager: ObservableObject {
         // because reading the override triggers the swizzled
         // `localizedString` path through the `Bundle` lookup in
         // `Self.loadOverrideBundle`.
-        Self.installSwizzleIfNeeded()
+        // Accessing the static let triggers its lazy initialization
+        // (dispatch_once equivalent).
+        _ = Self.installSwizzleIfNeeded
         let stored = UserDefaults.standard.string(forKey: Self.overrideKey)
         self.currentLanguage = (stored?.isEmpty == false) ? stored : nil
         self.overrideBundle = Self.loadOverrideBundle(for: self.currentLanguage)
