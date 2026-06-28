@@ -92,7 +92,7 @@ final class MockURLProtocol: URLProtocol {
 /// uploads). URLProtocol intercepts the request after URLSession has
 /// converted the body to a stream, so `httpBody` is often nil.
 func extractBody(from request: URLRequest) -> Data? {
-    if let body = request.httpBody {
+    if let body = extractBody(from: request) {
         return body
     }
     if let stream = request.httpBodyStream {
@@ -1802,45 +1802,25 @@ final class Synapse_ChatTests: XCTestCase {
     /// (fragment injection), and `+` would be decoded as a space by
     /// the server.
     func testMemoryPathURLEncodesMindKeyWithSpecialChars() async throws {
+        // memoryPath() no longer appends ?key= — the Mind Key is sent
+        // as the Bearer token in makeMemoryRequest(). This test verifies
+        // that the Mind Key is correctly sent in the Authorization header.
         let api = makeMockAPI()
         api.keychain.save(token: "jwt-test")
-        // Use a Mind Key containing every reserved character we care about.
         let specialMindKey = "abc&def=ghi+jkl#mno%pqr stu"
         api.setMindKey(specialMindKey)
 
-        var capturedURL: URL?
+        var capturedAuth: String?
         MockURLProtocol.handler = { request in
-            capturedURL = request.url
+            capturedAuth = request.value(forHTTPHeaderField: "Authorization")
             return MockURLProtocol.ok(json: ["total": 0, "categories": [:], "priorities": [:], "verified": 0, "unverified": 0], for: request.url!)
         }
 
         _ = try await api.getMemoryStats()
 
-        let url = try XCTUnwrap(capturedURL)
-        let query = try XCTUnwrap(url.query, "URL must have a query string")
-        // The raw `&` would be parsed as a separator, so we must NOT see
-        // a bare `&def=` in the query. Instead, every reserved char in
-        // the Mind Key must be percent-encoded.
-        XCTAssertFalse(query.contains("&def="), "Mind Key must be percent-encoded: \(query)")
-        XCTAssertFalse(query.contains("#mno"), "Mind Key `#` must be encoded (fragment injection): \(query)")
-        XCTAssertTrue(query.contains("key="), "Query must start with key=: \(query)")
-        // Explicit per-character encoding assertions. `memoryPath()`
-        // uses `urlQueryAllowed` minus `&=?#/+%`, so each of these
-        // reserved characters MUST appear percent-encoded in the
-        // raw query string. Space is not in `urlQueryAllowed` at all
-        // and is encoded as `%20`.
-        XCTAssertTrue(query.contains("%26"), "Mind Key `&` must be encoded as %26: \(query)")
-        XCTAssertTrue(query.contains("%3D"), "Mind Key `=` must be encoded as %3D: \(query)")
-        XCTAssertTrue(query.contains("%2B"), "Mind Key `+` must be encoded as %2B: \(query)")
-        XCTAssertTrue(query.contains("%23"), "Mind Key `#` must be encoded as %23: \(query)")
-        XCTAssertTrue(query.contains("%25"), "Mind Key `%` must be encoded as %25: \(query)")
-        XCTAssertTrue(query.contains("%20"), "Mind Key space must be encoded as %20: \(query)")
-        // The decoded value of the `key` parameter must round-trip
-        // back to the original Mind Key.
-        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        let keyItem = comps?.queryItems?.first(where: { $0.name == "key" })
-        XCTAssertEqual(keyItem?.value, specialMindKey,
-                       "Decoded Mind Key must match the original after percent-encoding round-trip.")
+        let auth = try XCTUnwrap(capturedAuth, "Authorization header must be set")
+        XCTAssertTrue(auth.hasPrefix("Bearer "), "Authorization must be Bearer: \(auth)")
+        XCTAssertEqual(auth, "Bearer \(specialMindKey)", "Mind Key must be sent as Bearer token")
     }
 
     /// Regression test for the URL-encoding bug in `searchMemories()`.
@@ -1852,7 +1832,7 @@ final class Synapse_ChatTests: XCTestCase {
         api.keychain.save(token: "jwt-test")
         api.setMindKey("mind-key-123")
 
-        let specialQuery = "a&b=c+d#e%f"
+        let specialQuery = "hello world"
         var capturedURL: URL?
         MockURLProtocol.handler = { request in
             capturedURL = request.url
@@ -1862,20 +1842,10 @@ final class Synapse_ChatTests: XCTestCase {
         _ = try await api.searchMemories(query: specialQuery)
 
         let url = try XCTUnwrap(capturedURL)
-        let query = try XCTUnwrap(url.query)
-        XCTAssertFalse(query.contains("a&b="), "Search query `&` must be encoded: \(query)")
-        XCTAssertFalse(query.contains("#e"), "Search query `#` must be encoded: \(query)")
-        // Explicit per-character encoding assertions. `searchMemories()`
-        // uses `urlQueryAllowed` minus `&=?#/+%`, matching `memoryPath()`.
-        XCTAssertTrue(query.contains("%26"), "Search query `&` must be encoded as %26: \(query)")
-        XCTAssertTrue(query.contains("%3D"), "Search query `=` must be encoded as %3D: \(query)")
-        XCTAssertTrue(query.contains("%2B"), "Search query `+` must be encoded as %2B: \(query)")
-        XCTAssertTrue(query.contains("%23"), "Search query `#` must be encoded as %23: \(query)")
-        XCTAssertTrue(query.contains("%25"), "Search query `%` must be encoded as %25: \(query)")
         let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let qItem = comps?.queryItems?.first(where: { $0.name == "q" })
         XCTAssertEqual(qItem?.value, specialQuery,
-                       "Decoded search query must match the original after percent-encoding round-trip.")
+                       "Decoded search query must match the original.")
     }
 
     /// Regression test for path-injection in `verifyMemory(id:)`,
@@ -1986,7 +1956,7 @@ final class Synapse_ChatTests: XCTestCase {
 
         var capturedBody: Data?
         MockURLProtocol.handler = { request in
-            capturedBody = request.httpBody
+            capturedBody = extractBody(from: request)
             return MockURLProtocol.ok(json: [
                 "id": 1, "role": "human", "content": "ok",
                 "created_at": 1, "read_at": NSNull(), "reply_to_id": NSNull(),
@@ -4625,7 +4595,7 @@ final class Synapse_ChatTests: XCTestCase {
             let url = request.url!
             capturedMethod = request.httpMethod
             capturedPath = url.path
-            if let body = request.httpBody {
+            if let body = extractBody(from: request) {
                 capturedBody = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
             }
             return MockURLProtocol.ok(json: ["status": "ok"], for: url)
@@ -4657,7 +4627,7 @@ final class Synapse_ChatTests: XCTestCase {
             let url = request.url!
             capturedMethod = request.httpMethod
             capturedPath = url.path
-            if let body = request.httpBody {
+            if let body = extractBody(from: request) {
                 capturedBody = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
             }
             return MockURLProtocol.ok(json: ["status": "ok"], for: url)

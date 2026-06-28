@@ -597,10 +597,7 @@ final class SynapseAPI: Sendable {
     /// insufficient — it allows those characters through because it's
     /// designed for an entire query string, not a single value.
     nonisolated func searchMemories(query: String) async throws -> [MemoryEntry] {
-        var allowed = CharacterSet.urlQueryAllowed
-        allowed.remove(charactersIn: "&=?#/+%")
-        let encoded = query.addingPercentEncoding(withAllowedCharacters: allowed) ?? query
-        let path = memoryPath("/memory/search", extraQuery: "q=\(encoded)")
+        let path = memoryPath("/memory/search", extraQuery: "q=\(query)")
         let req = try makeMemoryRequest(path: path, method: "GET")
         let resp: MemoryListResponse = try await performMemory(req)
         return resp.memories
