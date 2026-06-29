@@ -79,7 +79,7 @@ struct StatusLEDView: View {
             self.state = .unknown
             return
         }
-        switch status.status.trimmingCharacters(in: .whitespaces).lowercased() {
+        switch status.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "online":  self.state = .online
         case "idle":    self.state = .idle
         case "offline": self.state = .offline

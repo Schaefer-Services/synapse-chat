@@ -49,7 +49,7 @@ struct MessageBubbleView: View {
         // serialisation drift) still render on the right. Mirrors the
         // comparison used in `replyQuoteView` and
         // `accessibilityLabel(for:)` below.
-        message.role.trimmingCharacters(in: .whitespaces).lowercased() == "human"
+        message.role.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "human"
     }
 
     private var timestamp: String {
@@ -222,7 +222,7 @@ struct MessageBubbleView: View {
     static func accessibilityLabel(for message: ChatMessage) -> String {
         // Trim + lowercase for the same reason as `isHuman` above —
         // defensive against server-side capitalisation / whitespace drift.
-        let isHuman = message.role.trimmingCharacters(in: .whitespaces).lowercased() == "human"
+        let isHuman = message.role.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "human"
         let date = Date(timeIntervalSince1970: TimeInterval(message.created_at))
         let timestamp = timeFormatter.string(from: date)
 
@@ -249,7 +249,7 @@ struct MessageBubbleView: View {
         // Trim + lowercase for consistency with `isHuman` and
         // `accessibilityLabel(for:)` — the quoted role comes from the
         // same backend and is subject to the same drift risk.
-        let senderLabel = role.trimmingCharacters(in: .whitespaces).lowercased() == "human" ? NSLocalizedString("reply.you", comment: "") : NSLocalizedString("reply.ai", comment: "")
+        let senderLabel = role.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "human" ? NSLocalizedString("reply.you", comment: "") : NSLocalizedString("reply.ai", comment: "")
         HStack(alignment: .top, spacing: 6) {
             Rectangle()
                 .fill(Color.secondary.opacity(0.6))

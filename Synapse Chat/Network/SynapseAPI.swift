@@ -626,16 +626,10 @@ final class SynapseAPI: Sendable {
     /// query (fragment injection), `+` would be decoded as a space, and
     /// `%` would be double-decoded.
     nonisolated func searchMemories(query: String) async throws -> [MemoryEntry] {
-        // Use URLQueryItem so the value is correctly percent-encoded
-        // for a single query parameter. We then extract the resulting
-        // query string and pass it through memoryPath/makeRequest —
-        // which preserves the existing percent-encoding (URLComponents
-        // does NOT re-encode `%` in an already-encoded query string).
-        var qc = URLComponents()
-        qc.queryItems = [URLQueryItem(name: "q", value: query)]
-        guard let encodedQuery = qc.query else {
-            throw SynapseAPIError.invalidURL
-        }
+        // Build the path with the query parameter already encoded via
+        // URLQueryItem. We pass the raw query string to memoryPath which
+        // appends it as-is (no re-encoding).
+        let encodedQuery = "q=" + (query.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=?#/+%"))) ?? query)
         let path = memoryPath("/memory/search", extraQuery: encodedQuery)
         let req = try makeMemoryRequest(path: path, method: "GET")
         let resp: MemoryListResponse = try await performMemory(req)
