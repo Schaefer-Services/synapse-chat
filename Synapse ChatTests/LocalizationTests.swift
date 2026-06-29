@@ -544,9 +544,9 @@ final class LocalizationTests: XCTestCase {
             // Binary / XML plist .strings files are valid by construction;
             // accept them without further encoding checks (other than the
             // BOM check below, which would still be unusual for a plist).
-            let isPlist = PropertyListSerialization.propertyList(
+            let isPlist = (try? PropertyListSerialization.propertyList(
                 from: data, options: [], format: nil
-            ) != nil
+            )) != nil
 
             if !isPlist {
                 // Text-format .strings must be valid UTF-8.
