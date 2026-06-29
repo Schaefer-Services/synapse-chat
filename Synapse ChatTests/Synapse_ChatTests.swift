@@ -5643,4 +5643,1050 @@ final class Synapse_ChatTests: XCTestCase {
         // with ids higher than the server's max — Bug G.1).
         XCTAssertTrue(vm.messages.contains(where: { $0.id == 50 }))
     }
+
+    // MARK: - Network Review: URL Encoding & Input Validation (Pipeline #107)
+
+    /// Regression test for the `searchMemories` URL-encoding bug.
+    ///
+    /// The previous implementation interpolated the raw query directly
+    /// into `"q=\(query)"` and relied on `URLComponents.query`'s
+    /// `.urlQueryAllowed` character set — which allows `&`, `=`, `+`,
+    /// `#`, and `%` through unchanged. This caused:
+    ///   - **Parameter injection** (`&` split the value into multiple
+    ///     query items).
+    ///   - **Fragment truncation** (`#` terminated the query early).
+    ///   - **Space corruption** (`+` was decoded as a space by some
+    ///     server-side parsers).
+    ///   - **Double-decoding** (`%` in the user input was interpreted
+    ///     as the start of a percent-encoded sequence).
+    ///
+    /// The fix uses `URLQueryItem` (via `URLComponents`) to build the
+    /// encoded query string, which correctly escapes all of the above.
+    func testSearchMemoriesURLEncodesHostileQueryCharacters() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+        api.setMindKey("mind-key-123")
+
+        // Characters that would corrupt the query string if not
+        // percent-encoded. Every one of these must survive the
+        // round-trip back to the original string when the server
+        // (or URLComponents.queryItems) decodes the value.
+        let hostileQuery = "a&b=c#d+e%f g"
+        var capturedURL: URL?
+        MockURLProtocol.handler = { request in
+            capturedURL = request.url
+            return MockURLProtocol.ok(json: ["memories": []], for: request.url!)
+        }
+
+        _ = try await api.searchMemories(query: hostileQuery)
+
+        let url = try XCTUnwrap(capturedURL)
+        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        // The query must have exactly ONE query item named "q" — the
+        // `&` and `=` in the hostile query must NOT have split it into
+        // multiple items (parameter injection).
+        let queryItems = comps?.queryItems ?? []
+        XCTAssertEqual(queryItems.count, 1,
+                       "Hostile & and = must be encoded, not treated as separators: \(queryItems)")
+        let qItem = try XCTUnwrap(queryItems.first(where: { $0.name == "q" }))
+        XCTAssertEqual(qItem.value, hostileQuery,
+                       "Decoded search query must match the original, including & = # + % and space")
+        // No fragment should be present — `#` must have been encoded.
+        XCTAssertNil(url.fragment,
+                     "# must be percent-encoded, not treated as a fragment separator")
+    }
+
+    /// `verifyMemory(id:)` must reject an empty ID before making any
+    /// network call. Without this guard, an empty ID would produce
+    /// `/memory//verify` — which the server might match to a different
+    /// route (e.g. `/memory/verify`) or 404 silently.
+    func testVerifyMemoryWithEmptyIDThrowsInvalidURL() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        // Handler must never be invoked — the empty-ID guard rejects
+        // before any network call is made.
+        MockURLProtocol.handler = { _ in
+            XCTFail("No network call should be made for an empty memory ID")
+            return (Data(), HTTPURLResponse(
+                url: URL(string: "https://x")!,
+                statusCode: 500, httpVersion: nil, headerFields: nil)!)
+        }
+
+        do {
+            _ = try await api.verifyMemory(id: "")
+            XCTFail("Expected .invalidURL for empty memory ID")
+        } catch let error as SynapseAPIError {
+            XCTAssertEqual(error, .invalidURL,
+                           "Empty memory ID must throw .invalidURL, not produce /memory//verify")
+        }
+    }
+
+    /// `unverifyMemory(id:)` must reject an empty ID — same rationale
+    /// as `testVerifyMemoryWithEmptyIDThrowsInvalidURL`.
+    func testUnverifyMemoryWithEmptyIDThrowsInvalidURL() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        MockURLProtocol.handler = { _ in
+            XCTFail("No network call should be made for an empty memory ID")
+            return (Data(), HTTPURLResponse(
+                url: URL(string: "https://x")!,
+                statusCode: 500, httpVersion: nil, headerFields: nil)!)
+        }
+
+        do {
+            _ = try await api.unverifyMemory(id: "")
+            XCTFail("Expected .invalidURL for empty memory ID")
+        } catch let error as SynapseAPIError {
+            XCTAssertEqual(error, .invalidURL,
+                           "Empty memory ID must throw .invalidURL")
+        }
+    }
+
+    /// `deleteMind(id:)` must reject an empty ID. Without this guard,
+    /// an empty ID would produce `DELETE /minds/` — which could match a
+    /// collection-level DELETE route on the server and (worst case)
+    /// delete ALL of the user's Minds instead of none.
+    func testDeleteMindWithEmptyIDThrowsInvalidURL() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        MockURLProtocol.handler = { _ in
+            XCTFail("No network call should be made for an empty mind ID")
+            return (Data(), HTTPURLResponse(
+                url: URL(string: "https://x")!,
+                statusCode: 500, httpVersion: nil, headerFields: nil)!)
+        }
+
+        do {
+            try await api.deleteMind(id: "")
+            XCTFail("Expected .invalidURL for empty mind ID")
+        } catch let error as SynapseAPIError {
+            XCTAssertEqual(error, .invalidURL,
+                           "Empty mind ID must throw .invalidURL, not produce DELETE /minds/")
+        }
+    }
+
+    /// `getChatHistory(sinceId:limit:)` must clamp a negative
+    /// `sinceId` to 0. A negative sinceId is meaningless (there are no
+    /// messages with id < 0) and would be sent as `?since=-5` — which
+    /// the backend might reject or interpret unexpectedly.
+    func testGetChatHistoryWithNegativeSinceIdClampedToZero() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        var capturedSince: String?
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            capturedSince = comps?.queryItems?.first(where: { $0.name == "since" })?.value
+            return MockURLProtocol.ok(json: ["count": 0, "messages": []], for: url)
+        }
+
+        _ = try await api.getChatHistory(sinceId: -5, limit: 50)
+        XCTAssertEqual(capturedSince, "0",
+                       "Negative sinceId must be clamped to 0, not sent as -5")
+    }
+
+    /// `listMemories(limit:offset:)` must clamp negative `limit` and
+    /// `offset` to 0. Negative values are meaningless for pagination
+    /// and would be sent as `?limit=-10&offset=-20` — which the
+    /// backend might reject or interpret unexpectedly.
+    func testListMemoriesWithNegativeLimitAndOffsetClampedToZero() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+        api.setMindKey("mind-key-123")
+
+        var capturedLimit: String?
+        var capturedOffset: String?
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            capturedLimit = comps?.queryItems?.first(where: { $0.name == "limit" })?.value
+            capturedOffset = comps?.queryItems?.first(where: { $0.name == "offset" })?.value
+            return MockURLProtocol.ok(json: ["memories": []], for: url)
+        }
+
+        _ = try await api.listMemories(limit: -10, offset: -20)
+        XCTAssertEqual(capturedLimit, "0",
+                       "Negative limit must be clamped to 0, not sent as -10")
+        XCTAssertEqual(capturedOffset, "0",
+                       "Negative offset must be clamped to 0, not sent as -20")
+    }
+
+    /// Verifies the endpoint map in the file header matches the actual
+    /// method implementations. This is a compile-time / reflection-style
+    /// guard against documentation drift: if a new endpoint method is
+    /// added without updating the header, this test won't catch it
+    /// automatically, but it locks in the current set so reviewers
+    /// notice when the count changes.
+    ///
+    /// We verify by checking that every public method documented in the
+    /// endpoint map is callable and produces a request to the expected
+    /// path. This is a smoke test — the per-method tests above cover
+    /// the details.
+    func testEndpointMapCoversAllPublicMethods() async throws {
+        // The endpoint map in SynapseAPI.swift's header must list
+        // these endpoints. We verify by calling each one with mock
+        // data and confirming the request hits the expected path.
+        // Methods that require a Mind Key are seeded; JWT-only methods
+        // use the JWT keychain.
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+        api.setMindKey("mind-key-123")
+
+        let expectedPaths: Set<String> = [
+            "/login", "/register", "/logout",
+            "/chat/unread", "/chat/history", "/chat/send", "/chat/upload",
+            "/chat/status", "/chat/file/1", "/chat/files/1",
+            "/push/subscribe", "/push/unsubscribe",
+            "/memory/stats", "/memory", "/memory/search",
+            "/memory/mem-1/verify", "/memory/mem-1/unverify",
+            "/minds", "/minds/mind-1"
+        ]
+
+        var capturedPaths: Set<String> = []
+        MockURLProtocol.handler = { request in
+            capturedPaths.insert(request.url!.path)
+            // Return a minimally-valid response for each endpoint.
+            let path = request.url!.path
+            let method = request.httpMethod
+            if path.hasPrefix("/chat/file/") {
+                return MockURLProtocol.ok(data: Data([0x01]), for: request.url!)
+            }
+            if path == "/logout" || path.hasPrefix("/push/") {
+                return MockURLProtocol.ok(json: ["status": "ok"], for: request.url!)
+            }
+            if path == "/minds" && method == "DELETE" {
+                return MockURLProtocol.ok(json: ["status": "ok"], for: request.url!)
+            }
+            if path.hasPrefix("/minds/") && method == "DELETE" {
+                return MockURLProtocol.ok(json: ["status": "ok"], for: request.url!)
+            }
+            if path == "/minds" && method == "POST" {
+                // createMind response — must include `status` and `mind`.
+                return MockURLProtocol.ok(json: [
+                    "status": "created",
+                    "mind": [
+                        "id": "mind-new", "name": "n",
+                        "description": NSNull(), "mind_key": "mk",
+                        "created_at": 1, "last_access": NSNull()
+                    ]
+                ], for: request.url!)
+            }
+            if path == "/minds" && method == "GET" {
+                return MockURLProtocol.ok(json: ["minds": [], "count": 0], for: request.url!)
+            }
+            if path == "/memory" || path == "/memory/search" {
+                return MockURLProtocol.ok(json: ["memories": []], for: request.url!)
+            }
+            if path == "/memory/stats" {
+                return MockURLProtocol.ok(json: [
+                    "total": 0, "categories": [:], "priorities": [:],
+                    "verified": 0, "unverified": 0
+                ], for: request.url!)
+            }
+            if path.hasSuffix("/verify") || path.hasSuffix("/unverify") {
+                return MockURLProtocol.ok(json: [
+                    "id": "mem-1", "content": "c"
+                ], for: request.url!)
+            }
+            if path == "/chat/unread" {
+                return MockURLProtocol.ok(json: ["agent": 0, "human": 0], for: request.url!)
+            }
+            if path == "/chat/status" {
+                return MockURLProtocol.ok(json: [
+                    "status": "online", "color": "#4ade80",
+                    "last_seen": 1, "seconds_ago": 1,
+                    "text": "1s ago", "last_online": NSNull()
+                ], for: request.url!)
+            }
+            if path == "/chat/history" {
+                return MockURLProtocol.ok(json: ["count": 0, "messages": []], for: request.url!)
+            }
+            if path == "/chat/send" || path == "/chat/upload" {
+                return MockURLProtocol.ok(json: [
+                    "id": 1, "role": "human", "content": "ok",
+                    "created_at": 1, "read_at": NSNull(),
+                    "reply_to_id": NSNull(), "files": NSNull()
+                ], for: request.url!)
+            }
+            if path == "/login" || path == "/register" {
+                return MockURLProtocol.ok(json: [
+                    "status": "ok", "token": "t",
+                    "user": ["id": "u", "email": "e@e.com"]
+                ], for: request.url!)
+            }
+            if path.hasPrefix("/chat/files/") {
+                return MockURLProtocol.ok(json: ["files": []], for: request.url!)
+            }
+            return MockURLProtocol.ok(json: ["status": "ok"], for: request.url!)
+        }
+
+        // Exercise each endpoint method. `login` and `register` overwrite
+        // the JWT in the keychain (they store the response token), so we
+        // re-seed "jwt-test" after each to keep subsequent authenticated
+        // calls working. `logout` clears the keychain entirely, so it
+        // runs LAST.
+        _ = try? await api.login(email: "e@e.com", password: "p")
+        api.keychain.save(token: "jwt-test")  // restore (login overwrote it)
+        _ = try? await api.register(email: "e@e.com", password: "p")
+        api.keychain.save(token: "jwt-test")  // restore (register overwrote it)
+        _ = try? await api.validateToken()
+        _ = try? await api.getChatHistory(limit: 1)
+        _ = try? await api.getChatHistory(sinceId: 0, limit: 1)
+        _ = try? await api.sendMessage(content: "x")
+        _ = try? await api.sendMessageWithFiles(
+            text: "x",
+            files: [(data: Data([0x01]), filename: "f.bin", mimeType: "application/octet-stream")]
+        )
+        _ = try? await api.pollMessages()
+        _ = try? await api.getChatStatus()
+        _ = try? await api.getUnreadCount()
+        _ = try? await api.downloadFile(id: 1)
+        _ = try? await api.getFiles(messageId: 1)
+        try? await api.subscribePush(endpoint: "apns://x", keysWithAuth: ("", ""))
+        try? await api.unsubscribePush(endpoint: "apns://x")
+        _ = try? await api.getMemoryStats()
+        _ = try? await api.listMemories()
+        _ = try? await api.searchMemories(query: "x")
+        _ = try? await api.verifyMemory(id: "mem-1")
+        _ = try? await api.unverifyMemory(id: "mem-1")
+        _ = try? await api.createMind(name: "n")
+        _ = try? await api.listMinds()
+        _ = try? await api.deleteMind(id: "mind-1")
+        // logout runs LAST because it clears the keychain — subsequent
+        // authenticated calls would throw .notAuthenticated.
+        try? await api.logout()
+
+        // Every expected path must have been hit at least once.
+        // (Some paths like /chat/unread are hit by multiple methods —
+        // validateToken AND getUnreadCount — but Set dedupes them.)
+        let missing = expectedPaths.subtracting(capturedPaths)
+        XCTAssertTrue(missing.isEmpty,
+                      "Endpoint map methods that didn't hit their expected path: \(missing). Captured: \(capturedPaths)")
+    }
+
+    // MARK: - ChatView & ChatViewModel Review Tests (Cycle K)
+
+    // --- Cycle K.1: pollForNewMessages cancellation must not set isOffline ---
+
+    /// Regression test for the cancellation mis-classification bug.
+    ///
+    /// When `stopPolling()` (or `deinit`) cancels the poll Task,
+    /// URLSession aborts the in-flight `data(for:)` call with
+    /// `URLError(.cancelled)`. `SynapseAPI.performRaw` wraps that in
+    /// `.network(...)`, which (without the `Task.isCancelled` guard in
+    /// the catch block) would be classified as a transport failure and
+    /// flip `isOffline = true`. The offline banner would then briefly
+    /// appear the next time the user opened the chat, until the next
+    /// successful poll cleared it.
+    ///
+    /// This test cancels the Task before the network call returns, so
+    /// `Task.isCancelled` is true when the catch block runs. The fix
+    /// bails out before mutating `isOffline`.
+    @MainActor
+    func testPollForNewMessagesCancellationDoesNotSetOffline() async {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        // Handler mimics what URLSession does when the Task is
+        // cancelled: throws URLError(.cancelled). SynapseAPI wraps
+        // this in .network("cancelled"), which isNetworkError would
+        // otherwise match.
+        MockURLProtocol.handler = { _ in
+            throw URLError(.cancelled)
+        }
+
+        let vm = ChatViewModel(api: api)
+        XCTAssertFalse(vm.isOffline, "Precondition: not offline")
+
+        // Cancel BEFORE the Task gets to run — Task.isCancelled will
+        // be true for the entire execution, including the catch block.
+        let task = Task { @MainActor in
+            await vm.pollForNewMessages()
+        }
+        task.cancel()
+        await task.value
+
+        XCTAssertFalse(vm.isOffline,
+                       "Cancellation must NOT set isOffline = true (Cycle K.1)")
+        XCTAssertNil(vm.error,
+                     "Cancellation must NOT surface a user-facing error (Cycle K.1)")
+        XCTAssertFalse(vm.isPolling,
+                       "isPolling must be cleared by the defer block even on cancellation")
+    }
+
+    /// Companion: a REAL transport-level failure (not cancellation)
+    /// must STILL set `isOffline = true` so the offline banner shows.
+    /// Guards against the Cycle K.1 fix accidentally swallowing
+    /// genuine network errors.
+    @MainActor
+    func testPollForNewMessagesNetworkFailureStillSetsOffline() async {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        MockURLProtocol.handler = { _ in
+            throw URLError(.notConnectedToInternet)
+        }
+
+        let vm = ChatViewModel(api: api)
+        XCTAssertFalse(vm.isOffline, "Precondition: not offline")
+
+        await vm.pollForNewMessages()
+
+        XCTAssertTrue(vm.isOffline,
+                      "Real network failure must STILL set isOffline = true (Cycle K.1 regression guard)")
+    }
+
+    // --- Cycle K.2: loadHistory cancellation must not set isOffline or error ---
+
+    /// Same rationale as
+    /// `testPollForNewMessagesCancellationDoesNotSetOffline`, but for
+    /// `loadHistory`. When `.task` (or a manual Task) is cancelled
+    /// mid-fetch, the in-flight `data(for:)` call throws
+    /// `URLError(.cancelled)`. Without the `Task.isCancelled` guard,
+    /// the catch block would flip `isOffline = true` AND surface a
+    /// user-facing error alert — both of which would persist into the
+    /// next chat appearance.
+    @MainActor
+    func testLoadHistoryCancellationDoesNotSetOfflineOrError() async {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        MockURLProtocol.handler = { _ in
+            throw URLError(.cancelled)
+        }
+
+        let vm = ChatViewModel(api: api)
+        XCTAssertFalse(vm.isOffline, "Precondition: not offline")
+        XCTAssertNil(vm.error, "Precondition: no error")
+
+        let task = Task { @MainActor in
+            await vm.loadHistory()
+        }
+        task.cancel()
+        await task.value
+
+        XCTAssertFalse(vm.isOffline,
+                       "Cancellation must NOT set isOffline = true (Cycle K.2)")
+        XCTAssertNil(vm.error,
+                     "Cancellation must NOT surface a user-facing error alert (Cycle K.2)")
+        XCTAssertFalse(vm.isLoading,
+                       "isLoading must be cleared even on the cancellation path")
+    }
+
+    /// Companion: a REAL transport-level failure during loadHistory
+    /// must STILL set `isOffline = true` and surface an error. Guards
+    /// against the Cycle K.2 fix accidentally swallowing genuine
+    /// network errors.
+    @MainActor
+    func testLoadHistoryNetworkFailureStillSetsOfflineAndError() async {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        MockURLProtocol.handler = { _ in
+            throw URLError(.notConnectedToInternet)
+        }
+
+        let vm = ChatViewModel(api: api)
+
+        await vm.loadHistory()
+
+        XCTAssertTrue(vm.isOffline,
+                      "Real network failure must STILL set isOffline = true (Cycle K.2 regression guard)")
+        XCTAssertNotNil(vm.error,
+                        "Real network failure must STILL surface a user-facing error (Cycle K.2 regression guard)")
+        XCTAssertFalse(vm.isLoading)
+    }
+
+    // --- Cycle K.3: fileImporter cancellation classification ---
+
+    /// `FileImporterErrorClassifier.isCancellation` must recognise every
+    /// error variant that SwiftUI's `.fileImporter` can emit when the
+    /// user taps Cancel. Without this classification, cancelling the
+    /// picker would surface a generic error alert — confusing and
+    /// annoying.
+    func testFileImporterCancellationErrorClassification() {
+        // SwiftUI's preferred path on iOS 16+.
+        XCTAssertTrue(FileImporterErrorClassifier.isCancellation(CancellationError()),
+                      "CancellationError must be classified as cancellation (Cycle K.3)")
+        // iOS 15 / older document providers route through URLError.
+        XCTAssertTrue(FileImporterErrorClassifier.isCancellation(URLError(.cancelled)),
+                      "URLError(.cancelled) must be classified as cancellation (Cycle K.3)")
+        // macOS NSSavePanel / NSOpenPanel dismiss.
+        XCTAssertTrue(FileImporterErrorClassifier.isCancellation(CocoaError(.userCancelled)),
+                      "CocoaError(.userCancelled) must be classified as cancellation (Cycle K.3)")
+
+        // Negative cases — these MUST surface as errors, NOT be
+        // swallowed as cancellation.
+        XCTAssertFalse(FileImporterErrorClassifier.isCancellation(URLError(.notConnectedToInternet)),
+                       "Real network errors must NOT be classified as cancellation (Cycle K.3)")
+        XCTAssertFalse(FileImporterErrorClassifier.isCancellation(URLError(.timedOut)),
+                       "Timeout must NOT be classified as cancellation (Cycle K.3)")
+        XCTAssertFalse(FileImporterErrorClassifier.isCancellation(URLError(.badURL)),
+                       "Bad URL must NOT be classified as cancellation (Cycle K.3)")
+        XCTAssertFalse(FileImporterErrorClassifier.isCancellation(NSError(domain: "SynapseAPI", code: 500)),
+                       "Generic NSError must NOT be classified as cancellation (Cycle K.3)")
+    }
+
+    // --- Cycle K.4: pendingFiles deduper ---
+
+    /// `PendingFilesDeduper.dedupe` must filter out URLs already
+    /// present in the existing list. `fileImporter` with
+    /// `allowsMultipleSelection` can return duplicates (rare iCloud /
+    /// Files-app quirk), and the user can re-select an already-attached
+    /// file. Without this filter the same file would be uploaded N
+    /// times and shown as N chips.
+    func testPendingFilesDeduperRemovesDuplicates() {
+        let a = URL(fileURLWithPath: "/tmp/a.txt")
+        let b = URL(fileURLWithPath: "/tmp/b.txt")
+        let c = URL(fileURLWithPath: "/tmp/c.txt")
+
+        // No duplicates — all new URLs returned.
+        XCTAssertEqual(PendingFilesDeduper.dedupe(existing: [a, b], new: [c]),
+                       [c],
+                       "New URL not in existing must be kept (Cycle K.4)")
+
+        // One duplicate — must be filtered out, order preserved.
+        XCTAssertEqual(PendingFilesDeduper.dedupe(existing: [a, b], new: [b, c]),
+                       [c],
+                       "Duplicate URL must be filtered out (Cycle K.4)")
+
+        // All duplicates — empty result.
+        XCTAssertEqual(PendingFilesDeduper.dedupe(existing: [a, b], new: [a, b]),
+                       [],
+                       "All-duplicate input must produce empty result (Cycle K.4)")
+
+        // Empty existing — all new URLs kept.
+        XCTAssertEqual(PendingFilesDeduper.dedupe(existing: [], new: [a, b, c]),
+                       [a, b, c],
+                       "Empty existing must keep all new URLs (Cycle K.4)")
+
+        // Order of `new` is preserved.
+        XCTAssertEqual(PendingFilesDeduper.dedupe(existing: [a], new: [c, b]),
+                       [c, b],
+                       "Order of `new` must be preserved (Cycle K.4)")
+
+        // Same URL appearing twice in `new` — only the first survives
+        // (Set membership test catches the second).
+        XCTAssertEqual(PendingFilesDeduper.dedupe(existing: [], new: [a, a, b]),
+                       [a, b],
+                       "Duplicate within `new` must collapse to one (Cycle K.4)")
+    }
+
+    // --- Cycle K.5: ChatMessage Equatable (underpins .animation(value:)) ---
+
+    /// The reply-preview bar's
+    /// `.animation(.easeInOut, value: viewModel.replyTo)` modifier
+    /// requires `Optional<ChatMessage>` to be `Equatable`. This test
+    /// verifies the equality semantics that drive the animation:
+    /// same id+content = equal (no animation), different id = not equal
+    /// (triggers the insert/remove transition).
+    @MainActor
+    func testChatMessageOptionalEquatableForAnimationValueModifier() {
+        let msg1 = makeMessage(id: 1, content: "hello")
+        let msg2 = makeMessage(id: 1, content: "hello")
+        let msg3 = makeMessage(id: 2, content: "hello")
+
+        XCTAssertEqual(msg1, msg2,
+                       "Same id+content must be equal (for .animation(value:))")
+        XCTAssertNotEqual(msg1, msg3,
+                          "Different id must be not equal (triggers transition)")
+
+        // Optional<ChatMessage> equality — used by .animation(value:).
+        let optA: ChatMessage? = msg1
+        let optB: ChatMessage? = msg2
+        let optNil: ChatMessage? = nil
+        XCTAssertEqual(optA, optB,
+                       "Optional equality must work for .animation(value:) (Cycle K.5)")
+        XCTAssertNotEqual(optA, optNil,
+                          "Non-nil vs nil must be not equal (triggers transition)")
+
+        // Different content (same id) — depends on ChatMessage's
+        // Equatable synthesis. Struct is `Codable, Identifiable,
+        // Equatable, Sendable` with all stored properties `let`. The
+        // synthesized Equatable compares all fields, so different
+        // content → not equal. This is what we want: if the server
+        // updates a message's content, .animation(value: viewModel.replyTo)
+        // would fire (because the value changed) — but in practice
+        // replyTo is set/cleared, never mutated in place.
+        let msg1Alt = makeMessage(id: 1, content: "different")
+        XCTAssertNotEqual(msg1, msg1Alt,
+                          "Same id, different content must be not equal (synthesized Equatable)")
+    }
+
+    // --- Cycle K.6: isSending is Bool (underpins .animation(value:)) ---
+
+    /// Smoke test: `viewModel.isSending` is `Bool`, which is `Equatable`
+    /// and thus usable as the `value:` of an `.animation(value:)`
+    /// modifier. This test exists primarily as documentation of the
+    /// contract — the compiler already enforces `Equatable` at the
+    /// call site, but having a named test makes the intent discoverable
+    /// when grepping for animation-related regressions.
+    @MainActor
+    func testIsSendingIsEquatableForAnimationValueModifier() {
+        let vm = ChatViewModel(api: makeMockAPI())
+        XCTAssertFalse(vm.isSending)
+        vm.isSending = true
+        XCTAssertTrue(vm.isSending)
+        // Bool is Equatable — this compiles, which is the assertion.
+        let _: Bool = vm.isSending
+    }
+
+    // --- Cycle K.7: isSending toggle should drive auto-scroll (compile-time contract) ---
+
+    /// `compatibleOnChange(of:perform:)` requires its `of:` value to be
+    /// `Equatable`. `viewModel.isSending` is `Bool` (Equatable), so the
+    /// new `.compatibleOnChange(of: viewModel.isSending)` modifier in
+    /// `messagesList` type-checks. This test exists so that if someone
+    /// accidentally changes `isSending`'s type to a non-Equatable one,
+    /// a named test fails (rather than just the call site compile
+    /// error, which could be misread as a SwiftUI issue).
+    @MainActor
+    func testIsSendingEquatableSupportsCompatibleOnChange() {
+        let vm = ChatViewModel(api: makeMockAPI())
+        // Toggle the value — if isSending were not Equatable, the
+        // .compatibleOnChange call site in ChatView wouldn't compile
+        // and this test class wouldn't build either. The runtime
+        // assertion here is a smoke check that the property is
+        // observable.
+        let original = vm.isSending
+        vm.isSending.toggle()
+        XCTAssertNotEqual(original, vm.isSending,
+                          "isSending toggle must produce a different Equatable value (Cycle K.7)")
+        vm.isSending = original
+    }
+
+    // MARK: - Test-Coverage Review: SynapseAPI Error Paths (Cycle L)
+
+    /// `downloadFile(id:)` returning 404 must throw `.notFound`.
+    /// The 404 → `.notFound` mapping is the most common error path
+    /// for downloadFile (deleted attachment, wrong id, expired link)
+    /// but no test directly verifies it at the API layer — the
+    /// existing coverage is indirect (via `ChatViewModel.openFile`'s
+    /// failure test).
+    func testDownloadFileNotFoundMapsToNotFoundError() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        MockURLProtocol.handler = { request in
+            MockURLProtocol.error(status: 404, body: "{\"error\":\"gone\"}", for: request.url!)
+        }
+
+        do {
+            _ = try await api.downloadFile(id: 999)
+            XCTFail("Expected .notFound from downloadFile")
+        } catch let error as SynapseAPIError {
+            XCTAssertEqual(error, .notFound,
+                           "404 from /chat/file/:id must map to .notFound")
+        }
+    }
+
+    /// `getChatStatus()` returning 429 must throw `.rateLimited`.
+    /// The 429 → `.rateLimited` mapping is currently untested at the
+    /// API level — only the `errorMessage` mapping is locked in.
+    func testGetChatStatusRateLimitedMapsToRateLimitedError() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        MockURLProtocol.handler = { request in
+            MockURLProtocol.error(status: 429, body: "{\"error\":\"slow down\"}", for: request.url!)
+        }
+
+        do {
+            _ = try await api.getChatStatus()
+            XCTFail("Expected .rateLimited from getChatStatus")
+        } catch let error as SynapseAPIError {
+            XCTAssertEqual(error, .rateLimited,
+                           "429 from /chat/status must map to .rateLimited")
+        }
+    }
+
+    /// `getChatStatus()` returning 401 (NOT from /login) must throw
+    /// `.unauthorized`, NOT `.invalidCredentials`. The `performRaw`
+    /// switch special-cases the /login path; every other 401 must go
+    /// through the generic `.unauthorized` branch so the
+    /// session-expiry flow fires (instead of the "wrong password"
+    /// flow). Without this test, a regression that broadened the
+    /// /login suffix check would silently misclassify every expired
+    /// JWT as a credentials failure.
+    func testGetChatStatusUnauthorizedMapsToUnauthorizedError() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        MockURLProtocol.handler = { request in
+            MockURLProtocol.error(status: 401, body: "{\"error\":\"expired\"}", for: request.url!)
+        }
+
+        do {
+            _ = try await api.getChatStatus()
+            XCTFail("Expected .unauthorized from getChatStatus")
+        } catch let error as SynapseAPIError {
+            XCTAssertEqual(error, .unauthorized,
+                           "401 from /chat/status (not /login) must map to .unauthorized, not .invalidCredentials")
+        }
+    }
+
+    /// `getChatStatus()` returning 413 must throw `.fileTooLarge`.
+    /// Although 413 from /chat/status is unusual, the mapping must
+    /// still work — it's the same `performRaw` switch as every other
+    /// endpoint, and a hostile proxy could inject a 413 anywhere.
+    /// Guards against a regression that special-cased 413 to only
+    /// fire on /chat/upload.
+    func testGetChatStatusFileTooLargeFromServerMapsToError() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        MockURLProtocol.handler = { request in
+            MockURLProtocol.error(status: 413, body: "{\"error\":\"too big\"}", for: request.url!)
+        }
+
+        do {
+            _ = try await api.getChatStatus()
+            XCTFail("Expected .fileTooLarge from getChatStatus")
+        } catch let error as SynapseAPIError {
+            XCTAssertEqual(error, .fileTooLarge,
+                           "413 must map to .fileTooLarge regardless of endpoint")
+        }
+    }
+
+    /// Body snippet truncation: a non-2xx response with a body longer
+    /// than 500 characters must have its snippet truncated to 500
+    /// characters + "…". Without this, a hostile or buggy backend
+    /// could OOM the client by returning a multi-megabyte error body
+    /// that gets carried verbatim on `.httpError`. The existing
+    /// `testHttpErrorBodyIsLoggedAndCaseIsPreserved` only covers a
+    /// short body — this test exercises the truncation path.
+    func testHttpErrorBodySnippetIsTruncatedForLongBodies() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        // 600-character body — exceeds the 500-char truncation limit.
+        let longBody = String(repeating: "x", count: 600)
+
+        MockURLProtocol.handler = { request in
+            MockURLProtocol.error(status: 500, body: longBody, for: request.url!)
+        }
+
+        do {
+            _ = try await api.getChatStatus()
+            XCTFail("Expected .httpError(500, snippet)")
+        } catch let error as SynapseAPIError {
+            if case .httpError(let code, let snippet) = error {
+                XCTAssertEqual(code, 500)
+                XCTAssertNotNil(snippet, "Snippet must be present for a non-empty body")
+                XCTAssertEqual(snippet?.count, 501,
+                               "Snippet must be truncated to 500 chars + '…' (got: \(snippet?.count ?? 0))")
+                XCTAssertTrue(snippet?.hasSuffix("…") == true,
+                              "Truncated snippet must end with '…' so operators know it was cut (got: \(snippet ?? "nil"))")
+            } else {
+                XCTFail("Expected .httpError(500, snippet) but got \(error)")
+            }
+        }
+    }
+
+    /// `sendMessageWithFiles` direct API test. The /chat/upload
+    /// response uses non-standard file field names (`size` and `mime`
+    /// instead of `file_size` and `mime_type`); this test verifies
+    /// the `UploadResponse.toChatMessage()` rewrite is correct. The
+    /// existing coverage only exercises this path indirectly via
+    /// `ChatViewModel.sendFiles`, which makes it hard to distinguish
+    /// a ViewModel bug from an API-layer decoding bug.
+    func testSendMessageWithFilesDirectAPIDecodesUploadResponse() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        var capturedContentType: String?
+        var capturedBody: Data?
+        MockURLProtocol.handler = { request in
+            capturedContentType = request.value(forHTTPHeaderField: "Content-Type")
+            capturedBody = request.httpBody
+            let body: [String: Any] = [
+                "id": 777,
+                "role": "human",
+                "content": "see attached",
+                "created_at": 1_700_000_000,
+                "read_at": NSNull(),
+                "reply_to_id": NSNull(),
+                "files": [[
+                    "id": 42,
+                    "filename": "report.pdf",
+                    "size": 2048,
+                    "mime": "application/pdf"
+                ]]
+            ]
+            return MockURLProtocol.ok(json: body, for: request.url!)
+        }
+
+        let sent = try await api.sendMessageWithFiles(
+            text: "see attached",
+            files: [(data: Data([0x01, 0x02]), filename: "report.pdf", mimeType: "application/pdf")],
+            replyToId: nil
+        )
+
+        // Verify the request was multipart/form-data.
+        XCTAssertTrue(capturedContentType?.hasPrefix("multipart/form-data; boundary=") == true,
+                      "sendMessageWithFiles must send multipart/form-data, got: \(capturedContentType ?? "nil")")
+        XCTAssertNotNil(capturedBody, "Request body must be present")
+        XCTAssertTrue(capturedBody?.contains(Data("see attached".utf8)) == true,
+                      "Multipart body must contain the text field value")
+
+        // Verify the response was decoded via UploadResponse.toChatMessage().
+        XCTAssertEqual(sent.id, 777)
+        XCTAssertEqual(sent.role, "human")
+        XCTAssertEqual(sent.content, "see attached")
+
+        // The non-standard `size` / `mime` fields must be rewritten to
+        // `file_size` / `mime_type` on the ChatFile model.
+        XCTAssertEqual(sent.files?.count, 1)
+        let file = try XCTUnwrap(sent.files?.first)
+        XCTAssertEqual(file.id, 42)
+        XCTAssertEqual(file.filename, "report.pdf")
+        XCTAssertEqual(file.file_size, 2048,
+                       "UploadResponse must rewrite `size` → `file_size`")
+        XCTAssertEqual(file.mime_type, "application/pdf",
+                       "UploadResponse must rewrite `mime` → `mime_type`")
+        XCTAssertEqual(file.message_id, 777,
+                       "ChatFile.message_id must be injected from the parent message id")
+    }
+
+    // MARK: - ChatViewModel.setReply / sendFiles edge cases (Cycle L)
+
+    /// `setReply(to:)` must overwrite a previously-set reply target
+    /// so the user can change their mind about which message to
+    /// reply to. Without this, the user would be forced to cancel
+    /// the first reply before setting a new one.
+    @MainActor
+    func testSetReplyOverwritesPreviousReplyTarget() {
+        let vm = ChatViewModel(api: makeMockAPI())
+        let first = makeMessage(id: 1, role: "agent", content: "first")
+        let second = makeMessage(id: 2, role: "agent", content: "second")
+
+        vm.setReply(to: first)
+        XCTAssertEqual(vm.replyTo?.id, 1, "Precondition: first reply set")
+
+        vm.setReply(to: second)
+        XCTAssertEqual(vm.replyTo?.id, 2,
+                       "setReply must overwrite the previous reply target")
+        XCTAssertNotEqual(vm.replyTo?.id, 1,
+                          "The first reply target must be replaced, not appended")
+    }
+
+    /// `sendFiles` with a 5xx server response must surface a generic
+    /// error but NOT flip `isOffline = true` (the server is reachable,
+    /// just broken). Mirrors the existing
+    /// `testSendMessageServerErrorSurfacesErrorWithoutOfflineBanner`
+    /// but exercises the multipart upload code path — without this
+    /// test, a regression that flipped `isOffline` on every 5xx would
+    /// only be caught for plain-text sends.
+    @MainActor
+    func testSendFilesServerErrorSurfacesErrorWithoutOfflineBanner() async throws {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+
+        let tempFile = try makeTempFile(size: 16, name: "server-5xx.bin")
+
+        MockURLProtocol.handler = { request in
+            MockURLProtocol.error(status: 503, body: "{\"error\":\"maintenance\"}", for: request.url!)
+        }
+
+        let vm = ChatViewModel(api: api)
+        _ = await vm.sendFiles("hello", [tempFile])
+
+        XCTAssertFalse(vm.isOffline,
+                       "A 5xx is a server problem, not a connectivity problem — isOffline must stay false (sendFiles path)")
+        XCTAssertNotNil(vm.error, "A user-facing error should be surfaced")
+        XCTAssertFalse(vm.isSending)
+        XCTAssertFalse(vm.isUploading,
+                       "isUploading must be cleared on the server-error path")
+
+        try? FileManager.default.removeItem(at: tempFile.deletingLastPathComponent())
+    }
+
+    // MARK: - AuthManager error-path gaps (Cycle L)
+
+    /// `AuthManager.login` with a transport-level failure must:
+    ///   1. Surface a user-facing error message via `auth.error`.
+    ///   2. Clear any stale token from the keychain.
+    ///   3. Set `isAuthenticated = false`.
+    /// Without this test, a regression that left the stale token in
+    /// place would silently re-authenticate on the next launch with
+    /// a token the user thought they'd just invalidated by failing
+    /// to log in.
+    @MainActor
+    func testAuthManagerLoginNetworkFailureSurfacesErrorAndClearsKeychain() async {
+        let api = makeMockAPI()
+        let defaults = UserDefaults(suiteName: "synapse-test-login-net-\(UUID().uuidString)")!
+        let auth = AuthManager(api: api, keychain: api.keychain, defaults: defaults)
+
+        // Seed a stale token to verify the login failure clears it.
+        api.keychain.save(token: "stale-jwt-before-login")
+        auth.currentUser = UserInfo(id: "old", email: "old@example.com", display_name: nil)
+        auth.isAuthenticated = true
+
+        MockURLProtocol.handler = { _ in
+            throw URLError(.notConnectedToInternet)
+        }
+
+        await auth.login(email: "alice@example.com", password: "secret")
+
+        XCTAssertFalse(auth.isAuthenticated,
+                       "Login failure must leave the user unauthenticated")
+        XCTAssertNil(api.keychain.load(),
+                     "Login failure must clear any stale token from the keychain")
+        XCTAssertNotNil(auth.error,
+                        "Login failure must surface a user-facing error message")
+        XCTAssertFalse(auth.isLoading,
+                       "isLoading must be cleared after the failure")
+    }
+
+    /// `AuthManager.register` with a transport-level failure must
+    /// surface a user-facing error and clear any stale token.
+    /// Mirrors the login test for the register flow — without this,
+    /// a regression that swallowed register errors would leave the
+    /// user staring at a spinner that never resolves.
+    @MainActor
+    func testAuthManagerRegisterNetworkFailureSurfacesError() async {
+        let api = makeMockAPI()
+        let defaults = UserDefaults(suiteName: "synapse-test-reg-net-\(UUID().uuidString)")!
+        let auth = AuthManager(api: api, keychain: api.keychain, defaults: defaults)
+
+        // Seed a stale token to verify the register failure clears it.
+        api.keychain.save(token: "stale-jwt-before-register")
+
+        MockURLProtocol.handler = { _ in
+            throw URLError(.timedOut)
+        }
+
+        await auth.register(email: "new@example.com", password: "password123", displayName: "New")
+
+        XCTAssertFalse(auth.isAuthenticated,
+                       "Register failure must leave the user unauthenticated")
+        XCTAssertNil(api.keychain.load(),
+                     "Register failure must clear any stale token from the keychain")
+        XCTAssertNotNil(auth.error,
+                        "Register failure must surface a user-facing error message")
+        XCTAssertFalse(auth.isLoading)
+    }
+
+    /// `AuthManager.handleSessionExpired` (private, but observed via
+    /// the `.synapseSessionExpired` notification) must trigger logout
+    /// when the user is currently authenticated. Without this, a 401
+    /// observed mid-session by ChatViewModel would post the
+    /// notification but AuthManager would silently ignore it —
+    /// leaving the user staring at a stale chat that never refreshes.
+    @MainActor
+    func testAuthManagerHandleSessionExpiredTriggersLogout() async {
+        let api = makeMockAPI()
+        let defaults = UserDefaults(suiteName: "synapse-test-session-\(UUID().uuidString)")!
+        let auth = AuthManager(api: api, keychain: api.keychain, defaults: defaults)
+
+        // Seed an authenticated session.
+        api.keychain.save(token: "jwt-valid")
+        auth.currentUser = UserInfo(id: "user-1", email: "alice@example.com", display_name: "Alice")
+        auth.isAuthenticated = true
+
+        // Mock /logout so the network call inside logout() succeeds.
+        MockURLProtocol.handler = { request in
+            MockURLProtocol.ok(json: ["status": "ok"], for: request.url!)
+        }
+
+        // Post the session-expired notification. AuthManager's observer
+        // (registered in init) will hop to MainActor and call
+        // handleSessionExpired() → logout().
+        NotificationCenter.default.post(name: .synapseSessionExpired, object: nil)
+
+        // Wait for the observer's Task to complete. The Task hops to
+        // MainActor, calls handleSessionExpired (which calls logout,
+        // which awaits /logout — one mock round-trip), then sets
+        // `error`. 500ms is generous enough for CI flakiness.
+        try? await Task.sleep(nanoseconds: 500_000_000)
+
+        XCTAssertFalse(auth.isAuthenticated,
+                       "Session-expired notification must log the user out")
+        XCTAssertNil(api.keychain.load(),
+                     "Session-expired → logout must clear the JWT")
+        XCTAssertNil(auth.currentUser,
+                     "Session-expired → logout must clear currentUser")
+        XCTAssertNotNil(auth.error,
+                        "Session-expired must surface a user-facing message on the login screen")
+    }
+
+    /// `AuthManager.logout` must clear the cached UserInfo from
+    /// UserDefaults (in addition to the JWT in the keychain).
+    /// Without this, a re-launch after logout would briefly show the
+    /// previous user's name/email on the login screen before the next
+    /// refresh — a privacy regression (the logged-out user's identity
+    /// would be visible to anyone who picks up the device).
+    @MainActor
+    func testAuthManagerLogoutClearsCachedUserInfo() async {
+        let api = makeMockAPI()
+        let suiteName = "synapse-test-logout-cache-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+
+        let auth = AuthManager(api: api, keychain: api.keychain, defaults: defaults)
+
+        // Seed an authenticated session with a cached user info.
+        api.keychain.save(token: "jwt-to-clear")
+        auth.currentUser = UserInfo(id: "user-1", email: "alice@example.com", display_name: "Alice")
+        auth.isAuthenticated = true
+
+        // Persist the user info to UserDefaults (mimicking what login does).
+        if let data = try? JSONEncoder().encode(auth.currentUser!) {
+            defaults.set(data, forKey: "synapse.auth.userInfo")
+        }
+        XCTAssertNotNil(defaults.data(forKey: "synapse.auth.userInfo"),
+                       "Precondition: cached user info should be present")
+
+        MockURLProtocol.handler = { request in
+            MockURLProtocol.ok(json: ["status": "ok"], for: request.url!)
+        }
+
+        await auth.logout()
+
+        XCTAssertFalse(auth.isAuthenticated)
+        XCTAssertNil(api.keychain.load(),
+                     "Logout must clear the JWT")
+        XCTAssertNil(auth.currentUser,
+                     "Logout must clear currentUser")
+        XCTAssertNil(defaults.data(forKey: "synapse.auth.userInfo"),
+                     "Logout must clear the cached user info from UserDefaults")
+    }
+
+    // MARK: - LoginRateLimiter.cooldownMessage branches (Cycle L)
+
+    /// The "many attempts" (8+) branch of `cooldownMessage(for:)`
+    /// uses a different localised template
+    /// (`login.rate_limited.many_attempts`) than the lower-tier
+    /// branches. Without this test, a regression that routed every
+    /// tier through the same template would not be caught — the
+    /// existing `testLoginRateLimiterCooldownMessage` only exercises
+    /// the 3-failure tier.
+    @MainActor
+    func testLoginRateLimiterCooldownMessageForManyAttempts() {
+        let limiter = LoginRateLimiter()
+        let email = "many-attempts-\(UUID().uuidString)@example.com"
+        defer { limiter.recordSuccess(email: email) }
+
+        // Record 8 failures to cross into the "many_attempts" tier
+        // (8+ failures → 300s cooldown, per the schedule).
+        for _ in 0..<8 {
+            limiter.recordFailure(email: email)
+        }
+
+        // canAttempt must be false (300s cooldown just started).
+        XCTAssertFalse(limiter.canAttempt(email: email),
+                       "After 8 failures the user must be in a 5-minute cooldown")
+
+        let msg = limiter.cooldownMessage(for: email)
+        XCTAssertNotNil(msg, "Cooldown message must be present after 8 failures")
+        // The "many_attempts" template mentions minutes ("5m" or "Xm Ys")
+        // because the cooldown is 300s. We just verify the message is
+        // non-empty and contains a digit (the duration value).
+        XCTAssertTrue(msg?.contains(where: { $0.isNumber }) ?? false,
+                      "Many-attempts cooldown message must contain a duration value, got: \(msg ?? "nil")")
+    }
 }

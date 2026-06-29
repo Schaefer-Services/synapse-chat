@@ -91,12 +91,29 @@ struct Synapse_ChatApp: App {
                     }
                     #endif
                     await auth.restoreSession()
-                    // After session restore, request push permission and
-                    // register for remote notifications if authenticated.
-                    if auth.isAuthenticated && settings.pushEnabled {
-                        await pushManager.requestPermission()
-                        pushManager.registerForRemoteNotifications()
-                    }
+                    // Push permission and APNS registration are handled
+                    // centrally by `ContentView.compatibleOnChange(of:
+                    // auth.isAuthenticated)`, which fires both when
+                    // `restoreSession()` flips `isAuthenticated` to
+                    // `true` at launch AND when the user logs in via
+                    // `LoginView` / `RegisterView` after launch.
+                    //
+                    // Review v2 (this block previously duplicated that
+                    // call): doing the registration here too meant that
+                    // every successful session restore fired
+                    // `requestPermission()` + `registerForRemoteNotifications()`
+                    // TWICE in quick succession — once from this `.task`
+                    // continuation and once from `ContentView`'s
+                    // `.compatibleOnChange`. Both calls are individually
+                    // idempotent (iOS dedupes the permission prompt; APNS
+                    // dedupes the token), so there was no user-visible
+                    // breakage, but the redundant work — a second
+                    // `UNUserNotificationCenter.requestAuthorization`
+                    // round-trip and a second
+                    // `UIApplication.registerForRemoteNotifications` —
+                    // was pure waste on every cold launch for returning
+                    // users. Removing the duplicate here leaves
+                    // `ContentView` as the single source of truth.
                 }
         }
     }

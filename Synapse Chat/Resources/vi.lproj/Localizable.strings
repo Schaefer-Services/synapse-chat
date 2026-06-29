@@ -277,3 +277,8 @@
 "login.rate_limited.duration_minutes" = "%d phút";
 "login.rate_limited.duration_hours_minutes" = "%d giờ %d phút";
 "login.rate_limited.duration_hours" = "%d giờ";
+
+/* i18n review v2: context menu actions + memory verifying state */
+"message.context_menu.reply" = "Trả lời";
+"message.context_menu.copy_text" = "Sao chép văn bản";
+"memorybrowser.detail.verifying" = "Đang xác minh…";

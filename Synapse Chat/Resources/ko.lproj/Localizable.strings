@@ -277,3 +277,8 @@
 "login.rate_limited.duration_minutes" = "%d분";
 "login.rate_limited.duration_hours_minutes" = "%d시간 %d분";
 "login.rate_limited.duration_hours" = "%d시간";
+
+/* i18n review v2: context menu actions + memory verifying state */
+"message.context_menu.reply" = "답장";
+"message.context_menu.copy_text" = "텍스트 복사";
+"memorybrowser.detail.verifying" = "확인 중…";

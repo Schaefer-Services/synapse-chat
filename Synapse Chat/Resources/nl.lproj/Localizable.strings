@@ -277,3 +277,8 @@
 "login.rate_limited.duration_minutes" = "%d m";
 "login.rate_limited.duration_hours_minutes" = "%d u %d m";
 "login.rate_limited.duration_hours" = "%d u";
+
+/* i18n review v2: context menu actions + memory verifying state */
+"message.context_menu.reply" = "Antwoorden";
+"message.context_menu.copy_text" = "Tekst kopiëren";
+"memorybrowser.detail.verifying" = "Verifiëren…";

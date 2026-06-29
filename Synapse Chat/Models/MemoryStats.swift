@@ -49,8 +49,16 @@ nonisolated struct MemoryStats: Codable, Equatable, Sendable {
     }
 
     /// Percentage of memories that have been verified, 0...100.
+    ///
+    /// Clamped to [0, 100]: if the backend reports `verified > total`
+    /// (a bug — e.g. a race between the verified counter and the
+    /// total counter on the server), the unclamped computation would
+    /// return a value like 150%, which the UI would render as the
+    /// nonsensical label "150% verified". Negative `verified` (also
+    /// a backend bug) is similarly clamped to 0.
     var verifiedPercentage: Double {
         guard total > 0 else { return 0 }
-        return Double(verified) / Double(total) * 100
+        let raw = Double(verified) / Double(total) * 100
+        return min(max(raw, 0), 100)
     }
 }

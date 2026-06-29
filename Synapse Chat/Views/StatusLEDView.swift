@@ -65,13 +65,21 @@ struct StatusLEDView: View {
     /// Convenience initializer that derives the LED state from a shared
     /// ChatStatus value (whose `status` field is one of "online" / "idle" /
     /// "offline").
+    ///
+    /// The raw `status.status` string is trimmed of surrounding whitespace
+    /// before the switch — this is defensive hardening against backend
+    /// drift (e.g. a future server revision that accidentally serialises
+    /// `" online "` with padding). Without the trim, `" online "` would
+    /// fall through to `.unknown`, showing a grey LED for an agent who is
+    /// actually online. The case-insensitivity (`.lowercased()`) is
+    /// preserved from before.
     init(status: ChatStatus?, size: CGFloat = 10) {
         self.size = size
         guard let status = status else {
             self.state = .unknown
             return
         }
-        switch status.status.lowercased() {
+        switch status.status.trimmingCharacters(in: .whitespaces).lowercased() {
         case "online":  self.state = .online
         case "idle":    self.state = .idle
         case "offline": self.state = .offline

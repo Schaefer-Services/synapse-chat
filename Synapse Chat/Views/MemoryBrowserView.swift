@@ -98,6 +98,24 @@ struct MemoryBrowserView: View {
     @State private var selectedMemory: MemoryEntry?
     @StateObject private var debouncedSearch = DebouncedSearch(delay: 0.4)
 
+    /// Bug J15.1: Tracks the memory ID whose verify/unverify API call
+    /// is currently in flight. Used to:
+    ///   1. Guard `toggleVerification` against re-entrant calls (the
+    ///      user can't tap the toggle button again until the prior
+    ///      call completes).
+    ///   2. Disable the toggle button in `MemoryDetailView` so the
+    ///      user gets visual feedback that the action is processing.
+    ///
+    /// Previously, rapid double-taps on the verify button fired two
+    /// concurrent API calls. Both used the same `memory` snapshot
+    /// (whose `isVerified` doesn't update between taps), so both
+    /// called `verifyMemory` — a redundant but harmless server hit.
+    /// However, if the first call succeeded and the second failed
+    /// (e.g. network blip), the revert logic in the second call's
+    /// catch block would clobber the first call's success — flipping
+    /// the verified flag back to its pre-toggle state.
+    @State private var isVerifyingMemoryId: String?
+
     /// Monotonic counter incremented at the start of every load/search
     /// request. When an in-flight response returns, we compare its
     /// snapshot of the counter to the current value; if they differ,
@@ -347,7 +365,13 @@ struct MemoryBrowserView: View {
         }
         .listStyle(.insetGrouped)
         .sheet(item: $selectedMemory) { memory in
-            MemoryDetailView(memory: memory) {
+            // Bug J15.1: Pass `isVerifying` so the detail view can
+            // disable the toggle button while the API call is in
+            // flight, preventing re-entrant calls.
+            MemoryDetailView(
+                memory: memory,
+                isVerifying: isVerifyingMemoryId == memory.id
+            ) {
                 Task {
                     await toggleVerification(memory)
                     selectedMemory = nil
@@ -428,6 +452,17 @@ struct MemoryBrowserView: View {
     }
 
     private func toggleVerification(_ memory: MemoryEntry) async {
+        // Bug J15.1: Re-entrancy guard. If a toggle is already in
+        // flight for this memory, ignore the duplicate tap. The
+        // detail view's button is also disabled via `isVerifying`
+        // while this is set, but the guard here is the definitive
+        // protection — it covers the edge case where the user
+        // dismisses the sheet and re-opens it before the prior call
+        // completes.
+        guard isVerifyingMemoryId != memory.id else { return }
+        isVerifyingMemoryId = memory.id
+        defer { isVerifyingMemoryId = nil }
+
         // E.3: Optimistic update — flip the verified flag locally so
         // the UI responds without a full reload. We snapshot the
         // row by id (not by index) so a concurrent list refresh
@@ -636,6 +671,11 @@ private struct MemoryRowView: View {
 
 private struct MemoryDetailView: View {
     let memory: MemoryEntry
+    /// Bug J15.1: True while the verify/unverify API call is in
+    /// flight. Disables the toggle button and shows a ProgressView
+    /// so the user gets visual feedback that the action is processing
+    /// and can't tap the button again.
+    var isVerifying: Bool = false
     let onToggleVerify: () -> Void
 
     var body: some View {
@@ -705,8 +745,19 @@ private struct MemoryDetailView: View {
                     } label: {
                         HStack {
                             Spacer()
-                            Image(systemName: memory.isVerified ? "xmark.seal" : "checkmark.seal.fill")
-                            Text(LocalizedStringKey(memory.isVerified ? "memorybrowser.detail.revoke_verification" : "memorybrowser.detail.mark_verified"))
+                            if isVerifying {
+                                // Bug J15.1: Show a spinner instead of
+                                // the icon while the API call is in
+                                // flight, so the user gets visual
+                                // feedback that the action is processing.
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: memory.isVerified ? "xmark.seal" : "checkmark.seal.fill")
+                            }
+                            Text(LocalizedStringKey(isVerifying
+                                ? "memorybrowser.detail.verifying"
+                                : (memory.isVerified ? "memorybrowser.detail.revoke_verification" : "memorybrowser.detail.mark_verified")))
                             Spacer()
                         }
                         .padding(.vertical, 8)
@@ -714,6 +765,9 @@ private struct MemoryDetailView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(memory.isVerified ? .red : .green)
+                    // Bug J15.1: Disable the button while the API
+                    // call is in flight to prevent re-entrant taps.
+                    .disabled(isVerifying)
                     .accessibilityLabel(NSLocalizedString(memory.isVerified ? "memorybrowser.accessibility.revoke_verification" : "memorybrowser.accessibility.mark_verified", comment: ""))
                     .accessibilityHint(NSLocalizedString(memory.isVerified
                         ? "memorybrowser.accessibility.revoke_hint"

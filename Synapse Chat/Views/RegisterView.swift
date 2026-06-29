@@ -40,8 +40,10 @@ struct RegisterView: View {
     @State private var rateLimitMessage: String? = nil
     @FocusState private var focusedField: Field?
 
-    /// Shared rate limiter — reuses LoginRateLimiter for registration
-    /// failures too, since brute-force protection applies equally.
+    /// Per-view rate-limiter instance. Reuses `LoginRateLimiter` for
+    /// registration failures too, since brute-force protection applies
+    /// equally. Like `LoginView`, the instance is recreated on every
+    /// body evaluation but the attempt counters persist in `UserDefaults`.
     private let rateLimiter = LoginRateLimiter()
 
     @Environment(\.dismiss) private var dismiss

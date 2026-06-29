@@ -12,6 +12,7 @@
 //  Endpoint map
 //  -------------
 //  POST /login                       -> login(email:password:)
+//  POST /register                    -> register(email:password:displayName:)
 //  POST /logout                      -> logout()
 //  GET  /chat/unread                 -> validateToken()  (JWT-friendly)
 //  GET  /chat/history?limit=N        -> getChatHistory(limit:)
@@ -26,6 +27,13 @@
 //  POST /push/subscribe              -> subscribePush(endpoint:keysWithAuth:)
 //  POST /push/unsubscribe            -> unsubscribePush(endpoint:)
 //  GET  /memory/stats                -> getMemoryStats()  (needs Mind Key)
+//  GET  /memory?limit&offset         -> listMemories(limit:offset:)  (needs Mind Key)
+//  GET  /memory/search?q=...         -> searchMemories(query:)  (needs Mind Key)
+//  POST /memory/:id/verify           -> verifyMemory(id:)  (JWT)
+//  POST /memory/:id/unverify         -> unverifyMemory(id:)  (JWT)
+//  POST /minds                       -> createMind(name:description:)
+//  GET  /minds                       -> listMinds()
+//  DELETE /minds/:id                 -> deleteMind(id:)
 //
 //  Notes
 //  -----
@@ -349,8 +357,13 @@ final class SynapseAPI: Sendable {
     }
 
     /// GET /chat/history?since=ID&limit=N — fetches messages newer than `sinceId`.
+    ///
+    /// A negative `sinceId` is clamped to 0 — there are no messages
+    /// with id < 0, and sending `?since=-5` would be rejected or
+    /// misinterpreted by the backend.
     nonisolated func getChatHistory(sinceId: Int, limit: Int = 50) async throws -> [ChatMessage] {
-        let path = "/chat/history?since=\(sinceId)&limit=\(clamp(limit, upperBound: 200))"
+        let safeSinceId = max(sinceId, 0)
+        let path = "/chat/history?since=\(safeSinceId)&limit=\(clamp(limit, upperBound: 200))"
         let req = try makeRequest(path: path, method: "GET", authenticated: true)
         let resp: HistoryResponse = try await perform(req)
         return resp.messages
@@ -588,7 +601,12 @@ final class SynapseAPI: Sendable {
     /// Fix: send the Mind Key as the Bearer token for memory endpoints.
     /// The backend will try it as a Mind Key first and succeed.
     nonisolated func listMemories(limit: Int = 50, offset: Int = 0) async throws -> [MemoryEntry] {
-        let query = "limit=\(limit)&offset=\(offset)"
+        // Clamp negatives to 0 — negative values are meaningless for
+        // pagination and would be sent as `?limit=-10` which the
+        // backend might reject or misinterpret.
+        let safeLimit = max(limit, 0)
+        let safeOffset = max(offset, 0)
+        let query = "limit=\(safeLimit)&offset=\(safeOffset)"
         let path = memoryPath("/memory", extraQuery: query)
         let req = try makeMemoryRequest(path: path, method: "GET")
         let resp: MemoryListResponse = try await performMemory(req)
@@ -598,13 +616,27 @@ final class SynapseAPI: Sendable {
     /// GET /memory/search?q=... — full-text search (FTS5).
     /// Requires a Mind Key.
     ///
-    /// The search query is percent-encoded with a strict character set
-    /// that escapes `&`, `=`, `+`, `#`, `%` (all of which would
-    /// otherwise corrupt the query string). `.urlQueryAllowed` alone is
-    /// insufficient — it allows those characters through because it's
-    /// designed for an entire query string, not a single value.
+    /// The search query is percent-encoded via `URLComponents`/
+    /// `URLQueryItem` so that `&`, `=`, `+`, `#`, `%` (all of which
+    /// would otherwise corrupt the query string) are correctly escaped.
+    /// `.urlQueryAllowed` alone — used by `makeRequest` when it assigns
+    /// `components.query` — is insufficient for a single value because
+    /// it allows those characters through: `&` would split into a
+    /// second parameter (parameter injection), `#` would truncate the
+    /// query (fragment injection), `+` would be decoded as a space, and
+    /// `%` would be double-decoded.
     nonisolated func searchMemories(query: String) async throws -> [MemoryEntry] {
-        let path = memoryPath("/memory/search", extraQuery: "q=\(query)")
+        // Use URLQueryItem so the value is correctly percent-encoded
+        // for a single query parameter. We then extract the resulting
+        // query string and pass it through memoryPath/makeRequest —
+        // which preserves the existing percent-encoding (URLComponents
+        // does NOT re-encode `%` in an already-encoded query string).
+        var qc = URLComponents()
+        qc.queryItems = [URLQueryItem(name: "q", value: query)]
+        guard let encodedQuery = qc.query else {
+            throw SynapseAPIError.invalidURL
+        }
+        let path = memoryPath("/memory/search", extraQuery: encodedQuery)
         let req = try makeMemoryRequest(path: path, method: "GET")
         let resp: MemoryListResponse = try await performMemory(req)
         return resp.memories
@@ -621,8 +653,16 @@ final class SynapseAPI: Sendable {
     /// `.urlPathAllowed` alone is insufficient because it permits `/`
     /// (which would enable path-traversal), so we remove `/` from
     /// the allowed set.
+    ///
+    /// An empty `id` is rejected with `.invalidURL` before any network
+    /// call — without this guard, the URL would collapse to
+    /// `/memory//verify`, which the server might match to a different
+    /// route or 404 silently.
     @discardableResult
     nonisolated func verifyMemory(id: String) async throws -> MemoryEntry {
+        guard !id.isEmpty else {
+            throw SynapseAPIError.invalidURL
+        }
         let safeId = Self.encodePathSegment(id)
         var req = try makeRequest(path: "/memory/\(safeId)/verify", method: "POST", authenticated: true)
         req.httpBody = Data()
@@ -632,9 +672,13 @@ final class SynapseAPI: Sendable {
     /// POST /memory/:id/unverify — revoke human verification.
     /// JWT-only (no Mind Key needed for this endpoint).
     ///
-    /// See `verifyMemory` for the rationale on percent-encoding `id`.
+    /// See `verifyMemory` for the rationale on percent-encoding `id`
+    /// and the empty-ID guard.
     @discardableResult
     nonisolated func unverifyMemory(id: String) async throws -> MemoryEntry {
+        guard !id.isEmpty else {
+            throw SynapseAPIError.invalidURL
+        }
         let safeId = Self.encodePathSegment(id)
         var req = try makeRequest(path: "/memory/\(safeId)/unverify", method: "POST", authenticated: true)
         req.httpBody = Data()
@@ -673,7 +717,14 @@ final class SynapseAPI: Sendable {
     /// This is irreversible.
     ///
     /// See `verifyMemory` for the rationale on percent-encoding `id`.
+    /// The empty-ID guard is especially important here: without it,
+    /// an empty `id` would collapse the URL to `DELETE /minds/`, which
+    /// could match a collection-level route on the server (potentially
+    /// deleting ALL minds instead of none).
     nonisolated func deleteMind(id: String) async throws {
+        guard !id.isEmpty else {
+            throw SynapseAPIError.invalidURL
+        }
         let safeId = Self.encodePathSegment(id)
         let req = try makeRequest(path: "/minds/\(safeId)", method: "DELETE", authenticated: true)
         _ = try await performRaw(req)

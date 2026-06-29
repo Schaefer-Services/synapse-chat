@@ -39,11 +39,19 @@ final class DebouncedSearch: ObservableObject {
     private var task: Task<Void, Never>?
 
     init(delay: TimeInterval = 0.4) {
-        // Clamp negative delays to 0 — `UInt64(negative)` would
-        // otherwise trap at runtime inside `Task.sleep` (see the
-        // `schedule(_:)` body). A negative delay is meaningless for
-        // a debounce, so we coerce it to "fire immediately".
-        self.delay = max(0, delay)
+        // Clamp non-finite or negative delays to 0 — `UInt64(non-finite)`
+        // would otherwise trap at runtime inside `Task.sleep` (see the
+        // `schedule(_:)` body). A non-finite or negative delay is
+        // meaningless for a debounce, so we coerce it to "fire immediately".
+        //
+        // `Double.isFinite` rejects both NaN and ±Infinity. Without this
+        // guard, `DebouncedSearch(delay: .nan).schedule(...)` crashes
+        // with `Fatal error: Double value cannot be converted to UInt64
+        // because it is either outside of the valid range or not finite`.
+        // (The previous `max(0, delay)` clamp only handled the negative
+        // case — `max(0, .nan)` evaluates to `.nan` per IEEE 754
+        // comparison rules, so NaN slipped through unchanged.)
+        self.delay = (delay.isFinite && delay >= 0) ? delay : 0
     }
 
     /// Schedules a new query. Cancels any previously scheduled

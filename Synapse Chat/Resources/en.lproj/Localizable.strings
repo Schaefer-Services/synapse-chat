@@ -136,6 +136,8 @@
 "message.one_attachment" = "1 attachment";
 "message.attachments_format" = "%d attachments";
 "message.accessibility.open_file_format" = "Open file %@";
+"message.context_menu.reply" = "Reply";
+"message.context_menu.copy_text" = "Copy Text";
 
 /* Status LED */
 "status.agent_online" = "Agent online";
@@ -190,6 +192,7 @@
 "memorybrowser.detail.no" = "No";
 "memorybrowser.detail.revoke_verification" = "Revoke Verification";
 "memorybrowser.detail.mark_verified" = "Mark as Verified";
+"memorybrowser.detail.verifying" = "Verifying…";
 "memorybrowser.accessibility.see_details_hint" = "Double tap to see full details";
 "memorybrowser.accessibility.memory_label" = "Memory";
 "memorybrowser.accessibility.category_prefix" = "Category: %@";

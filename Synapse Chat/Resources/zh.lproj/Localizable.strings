@@ -277,3 +277,8 @@
 "login.rate_limited.duration_minutes" = "%d分";
 "login.rate_limited.duration_hours_minutes" = "%d小时%d分";
 "login.rate_limited.duration_hours" = "%d小时";
+
+/* i18n review v2: context menu actions + memory verifying state */
+"message.context_menu.reply" = "回复";
+"message.context_menu.copy_text" = "复制文本";
+"memorybrowser.detail.verifying" = "验证中…";

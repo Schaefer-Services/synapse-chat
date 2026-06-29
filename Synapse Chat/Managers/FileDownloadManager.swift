@@ -44,9 +44,48 @@ final class FileDownloadManager {
     func downloadAndCache(_ file: ChatFile) async throws -> URL {
         let data = try await api.downloadFile(id: file.id)
         let targetDirectory = try ensureAttachmentsDirectory()
-        let targetURL = uniqueURL(for: file.filename, in: targetDirectory)
+        // SECURITY (Review v2): Sanitise the server-supplied filename
+        // before resolving it against the attachments directory. A
+        // malicious or buggy backend could return a filename containing
+        // directory separators (`/`) or parent-directory references
+        // (`..`), and `URL.appendingPathComponent(_:)` does NOT strip
+        // those — `../evil.txt` would escape the attachments directory
+        // and overwrite app data (or, outside a sandbox, system files).
+        // `sanitizedFilename(_:)` reduces the input to a single safe
+        // path component; if that fails (e.g. the filename is `..`,
+        // `.`, or empty) we fall back to a deterministic name derived
+        // from the file id.
+        let safeName = Self.sanitizedFilename(file.filename) ?? "attachment-\(file.id)"
+        let targetURL = uniqueURL(for: safeName, in: targetDirectory)
         try data.write(to: targetURL, options: .atomic)
         return targetURL
+    }
+
+    /// Reduces a server-supplied filename to a single safe path
+    /// component, defending against path traversal.
+    ///
+    /// `URL.appendingPathComponent(_:)` treats `..` and embedded `/`
+    /// as path separators, so an untrusted filename like
+    /// `"../../../etc/passwd"` or `"/etc/passwd"` would resolve OUTSIDE
+    /// the attachments directory. `NSString.lastPathComponent` strips
+    /// everything except the final component, defeating that attack.
+    ///
+    /// The result is rejected when it is empty, `.`, or `..` — those
+    /// resolve to the directory itself or its parent and would either
+    /// overwrite the directory entry or escape it. The caller falls
+    /// back to a safe deterministic name in that case.
+    ///
+    /// On Apple platforms the POSIX `/` is the only path separator;
+    /// `\` is a legal (if unusual) filename character and does not
+    /// need to be stripped.
+    nonisolated private static func sanitizedFilename(_ filename: String) -> String? {
+        let lastComponent = (filename as NSString).lastPathComponent
+        guard !lastComponent.isEmpty,
+              lastComponent != ".",
+              lastComponent != ".." else {
+            return nil
+        }
+        return lastComponent
     }
 
     /// Returns the caches subdirectory, creating it if it doesn't exist.

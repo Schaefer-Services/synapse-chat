@@ -44,8 +44,23 @@ enum LanguageCatalog {
     static let codes: [String] = all.map { $0.id }
 
     /// Looks up a LanguageOption by code. Falls back to English.
+    ///
+    /// The input is normalised to mirror `isSupported(code:)`:
+    /// case-insensitive, and only the first 2 chars are considered.
+    /// This keeps the two APIs consistent — without it,
+    /// `isSupported("EN")` returns `true` but `option(for: "EN")`
+    /// would return English (the *fallback*) instead of the actual
+    /// English `LanguageOption`, and similarly `option(for: "en-US")`
+    /// would silently fall back to English even though the user
+    /// explicitly chose an English variant.
+    ///
+    /// Callers that need to distinguish "user picked English" from
+    /// "user picked an unsupported code" should consult
+    /// `isSupported(code:)` first — that returns `false` for unknown
+    /// codes, whereas this method always returns *some* option.
     static func option(for code: String) -> LanguageOption {
-        all.first(where: { $0.id == code }) ?? all[0]
+        let normalized = String(code.lowercased().prefix(2))
+        return all.first(where: { $0.id == normalized }) ?? all[0]
     }
 
     /// True when `code` is one of the supported ISO 639-1 codes in

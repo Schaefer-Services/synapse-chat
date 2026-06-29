@@ -11,6 +11,11 @@
 //
 
 import SwiftUI
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 struct MessageBubbleView: View {
 
@@ -38,11 +43,13 @@ struct MessageBubbleView: View {
     }()
 
     private var isHuman: Bool {
-        // Case-insensitive comparison so server-side variants like
-        // "Human" or "HUMAN" (defensive against any future capitalisation
-        // drift) still render on the right. Mirrors the comparison used
-        // in `replyQuoteView` below.
-        message.role.lowercased() == "human"
+        // Case-insensitive AND whitespace-trimming comparison so
+        // server-side variants like "Human", "HUMAN", or even
+        // " human " (defensive against any future capitalisation /
+        // serialisation drift) still render on the right. Mirrors the
+        // comparison used in `replyQuoteView` and
+        // `accessibilityLabel(for:)` below.
+        message.role.trimmingCharacters(in: .whitespaces).lowercased() == "human"
     }
 
     private var timestamp: String {
@@ -139,11 +146,39 @@ struct MessageBubbleView: View {
                 onReply(message)
             }
         }
-        // Bug C.6: Combine the bubble into a single accessibility element
-        // so VoiceOver users hear the full message in one swipe instead
-        // of navigating through reply-quote, content, files, and meta
-        // line separately. The reply button (if present) is excluded via
-        // `.contains` so it remains separately actionable.
+        // Bug J13.1: Context menu for long-press / right-click on a
+        // message bubble. Provides "Reply" and "Copy Text" actions,
+        // making the available operations discoverable (the old
+        // long-press gesture was a hidden shortcut with no visual
+        // affordance). On iOS the context menu's context interaction
+        // takes precedence over `.onLongPressGesture`, so the menu
+        // appears on long-press; on macOS it appears on right-click.
+        // The `.onLongPressGesture` above is retained as a fallback
+        // for environments where the context menu isn't available.
+        .contextMenu {
+            if let onReply = onReply {
+                Button {
+                    onReply(message)
+                } label: {
+                    Label(LocalizedStringKey("message.context_menu.reply"), systemImage: "arrowshape.turn.up.left")
+                }
+            }
+            if Self.canCopyText(for: message) {
+                Button {
+                    Self.copyToClipboard(message.content)
+                } label: {
+                    Label(LocalizedStringKey("message.context_menu.copy_text"), systemImage: "doc.on.doc")
+                }
+            }
+        }
+        // Bug C.6: Mark the bubble as an accessibility container so
+        // VoiceOver announces the combined label (sender + content +
+        // timestamp + attachments) when the user first lands on it, then
+        // navigates through the individual children (reply quote,
+        // content, files, meta line, reply button) as separate elements.
+        // `.contain` (not `.combine`) is intentional: it preserves the
+        // reply button as a separately actionable element while still
+        // exposing the combined label as the container's headline.
         .accessibilityElement(children: .contain)
         .accessibilityLabel(bubbleAccessibilityLabel)
         .accessibilityHint(NSLocalizedString("message.long_press_hint", comment: ""))
@@ -173,9 +208,9 @@ struct MessageBubbleView: View {
     /// Combined accessibility label for the entire message bubble.
     /// Reads: "From <sender>, <content>, <timestamp>[, <N> attachments]".
     ///
-    /// Marked `internal` (not `private`) and split into a `static` builder
+    /// Delegates to the `internal static` builder `accessibilityLabel(for:)`
     /// so the label composition can be unit-tested without rendering the
-    /// view — see `MessageBubbleViewAccessibLabelTests`.
+    /// view — see `LoginRegisterReviewTests`.
     private var bubbleAccessibilityLabel: String {
         Self.accessibilityLabel(for: message)
     }
@@ -185,7 +220,9 @@ struct MessageBubbleView: View {
     /// the label composition (sender + content + timestamp + attachment
     /// count) without having to host the SwiftUI view.
     static func accessibilityLabel(for message: ChatMessage) -> String {
-        let isHuman = message.role.lowercased() == "human"
+        // Trim + lowercase for the same reason as `isHuman` above —
+        // defensive against server-side capitalisation / whitespace drift.
+        let isHuman = message.role.trimmingCharacters(in: .whitespaces).lowercased() == "human"
         let date = Date(timeIntervalSince1970: TimeInterval(message.created_at))
         let timestamp = timeFormatter.string(from: date)
 
@@ -209,7 +246,10 @@ struct MessageBubbleView: View {
 
     @ViewBuilder
     private func replyQuoteView(quoted: String, role: String) -> some View {
-        let senderLabel = role.lowercased() == "human" ? NSLocalizedString("reply.you", comment: "") : NSLocalizedString("reply.ai", comment: "")
+        // Trim + lowercase for consistency with `isHuman` and
+        // `accessibilityLabel(for:)` — the quoted role comes from the
+        // same backend and is subject to the same drift risk.
+        let senderLabel = role.trimmingCharacters(in: .whitespaces).lowercased() == "human" ? NSLocalizedString("reply.you", comment: "") : NSLocalizedString("reply.ai", comment: "")
         HStack(alignment: .top, spacing: 6) {
             Rectangle()
                 .fill(Color.secondary.opacity(0.6))
@@ -273,6 +313,35 @@ struct MessageBubbleView: View {
                 .accessibilityLabel(String(format: NSLocalizedString("message.accessibility.open_file_format", comment: ""), file.filename))
             }
         }
+    }
+
+    // MARK: - Context menu helpers (Bug J13.1)
+
+    /// Returns `true` when the "Copy Text" context-menu action should
+    /// be available for `message`. The action is hidden for messages
+    /// with empty content (e.g. file-only messages) because copying
+    /// an empty string to the clipboard is pointless and would
+    /// confuse the user.
+    ///
+    /// Extracted as a static, pure function so the logic can be
+    /// unit-tested without rendering the SwiftUI view.
+    static func canCopyText(for message: ChatMessage) -> Bool {
+        !message.content.isEmpty
+    }
+
+    /// Copies `text` to the system clipboard. Cross-platform:
+    /// `UIPasteboard` on iOS, `NSPasteboard` on macOS.
+    ///
+    /// Extracted as a static method so the clipboard write can be
+    /// unit-tested (the clipboard is a process-wide singleton, so the
+    /// test verifies the pasteboard contents after the call).
+    static func copyToClipboard(_ text: String) {
+        #if os(iOS)
+        UIPasteboard.general.string = text
+        #elseif os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #endif
     }
 }
 

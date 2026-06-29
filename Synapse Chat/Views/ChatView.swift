@@ -12,6 +12,7 @@
 
 import SwiftUI
 import UniformTypeIdentifiers
+import Foundation
 
 struct ChatView: View {
 
@@ -60,6 +61,23 @@ struct ChatView: View {
                 inputBar
             }
             .animation(.easeInOut(duration: 0.2), value: viewModel.isOffline)
+            // Cycle K.5: Animate the reply-preview bar's insertion /
+            // removal. The bar declares
+            // `.transition(.move(edge: .bottom).combined(with: .opacity))`
+            // but a transition only fires when the state change is
+            // observed inside an animation context. Without this
+            // modifier the bar snapped in/out instantly — jarring next
+            // to the smooth offline-banner animation above it.
+            // `ChatMessage` is `Equatable` (see Models/ChatMessage.swift),
+            // so `Optional<ChatMessage>` is `Equatable` and drives the
+            // modifier correctly.
+            .animation(.easeInOut(duration: 0.2), value: viewModel.replyTo)
+            // Cycle K.6: Animate the typing / upload indicator's
+            // insertion / removal for the same reason as above.
+            // Without this, the "Synapse is thinking…" row appeared
+            // instantly at the bottom of the message list, which read
+            // as a layout glitch rather than a deliberate affordance.
+            .animation(.easeInOut(duration: 0.2), value: viewModel.isSending)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -88,6 +106,11 @@ struct ChatView: View {
                         Image(systemName: "arrow.clockwise")
                     }
                     .accessibilityLabel(NSLocalizedString("chat.refresh", comment: ""))
+                    // Cycle K.8: Expose a stable identifier so UI tests
+                    // can target the refresh button. Without this, UI
+                    // tests had to locate the button by its SF Symbol
+                    // image, which is brittle to icon changes.
+                    .accessibilityIdentifier("chat.refresh")
                     .disabled(viewModel.isLoading)
                 }
             }
@@ -321,6 +344,21 @@ struct ChatView: View {
                     scrollToBottom(proxy: proxy)
                 }
             }
+            // Cycle K.7: Auto-scroll when the typing / upload indicator
+            // appears OR disappears. The indicator sits at the bottom of
+            // the LazyVStack (after the last message, before the bottom
+            // anchor), so when it appears the bottom anchor moves down
+            // by the indicator's height. Without this scroll the
+            // indicator would render just below the visible viewport
+            // and the user — who is "pinned to bottom" — wouldn't see
+            // the "Synapse is thinking…" feedback they're waiting for.
+            // The same scroll on disappearance keeps the last message
+            // pinned to the bottom after the agent's reply lands.
+            .compatibleOnChange(of: viewModel.isSending) {
+                if isPinnedToBottom {
+                    scrollToBottom(proxy: proxy)
+                }
+            }
         }
     }
 
@@ -453,8 +491,16 @@ struct ChatView: View {
     /// broken. Auto-dismisses when the next poll succeeds (the
     /// ViewModel clears `isOffline = false`).
     ///
-    /// Tapping the banner triggers an immediate `loadHistory()` so the
-    /// user can manually retry after toggling airplane mode / Wi-Fi.
+    /// Bug J10.1 (fix): Tapping the Retry button now calls
+    /// `pollForNewMessages()` instead of `loadHistory()`. The poll
+    /// method is silent on network errors (only sets `isOffline`),
+    /// so if the user taps Retry while still offline, the banner
+    /// simply stays — no redundant error alert. Previously,
+    /// `loadHistory()` set BOTH `isOffline = true` (already true)
+    /// AND `self.error = errorMessage(error)`, causing the user to
+    /// see the offline banner AND a modal error alert saying the
+    /// same thing. When connectivity returns, the poll succeeds and
+    /// the banner clears automatically.
     private var offlineBanner: some View {
         HStack(spacing: 8) {
             Image(systemName: "wifi.slash")
@@ -464,7 +510,7 @@ struct ChatView: View {
                 .font(.caption)
             Spacer(minLength: 0)
             Button {
-                Task { await viewModel.loadHistory() }
+                Task { await viewModel.pollForNewMessages() }
             } label: {
                 Text(LocalizedStringKey("common.retry"))
                     .font(.caption.weight(.semibold))
@@ -472,6 +518,8 @@ struct ChatView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .accessibilityHint(NSLocalizedString("chat.accessibility.retry_offline_hint", comment: ""))
+            // Cycle K.8: Stable identifier for UI-test targeting.
+            .accessibilityIdentifier("chat.offline.retry")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -491,7 +539,14 @@ struct ChatView: View {
                     .fill(Color.accentColor)
                     .frame(width: 3)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(replyTo.role.lowercased() == "human" ? NSLocalizedString("reply.you", comment: "") : NSLocalizedString("reply.ai", comment: ""))
+                    // Bug J5.1: Trim whitespace + lowercase before
+                    // comparing the role, consistent with
+                    // `MessageBubbleView.isHuman` and
+                    // `replyQuoteView`. A server-side role like
+                    // " human " (with surrounding whitespace) would
+                    // previously be mislabelled as "Replying to AI"
+                    // instead of "Replying to You".
+                    Text(Self.replyPreviewLabel(for: replyTo.role))
                         .font(.caption2)
                         .fontWeight(.semibold)
                         .foregroundColor(.secondary)
@@ -510,12 +565,30 @@ struct ChatView: View {
                         .foregroundColor(.secondary)
                 }
                 .accessibilityLabel(NSLocalizedString("chat.accessibility.cancel_reply", comment: ""))
+                // Cycle K.8: Stable identifier for UI-test targeting.
+                .accessibilityIdentifier("chat.reply.cancel")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(Color.appSecondaryBackground)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+    }
+
+    /// Returns the reply-preview label ("Replying to You" /
+    /// "Replying to AI") for the given message role.
+    ///
+    /// Bug J5.1: Trims whitespace and lowercases before comparing,
+    /// consistent with `MessageBubbleView.isHuman` and
+    /// `replyQuoteView`. Previously this logic was inline in the
+    /// `replyPreviewBar` computed property WITHOUT trimming — a
+    /// server-side role like " human " (with surrounding whitespace)
+    /// would be mislabelled as "Replying to AI" instead of
+    /// "Replying to You". Extracted as a static method so the
+    /// trimming logic is unit-testable without rendering the view.
+    static func replyPreviewLabel(for role: String) -> String {
+        let isHuman = role.trimmingCharacters(in: .whitespaces).lowercased() == "human"
+        return NSLocalizedString(isHuman ? "reply.you" : "reply.ai", comment: "")
     }
 
     // MARK: - Input bar
@@ -600,9 +673,30 @@ struct ChatView: View {
         ) { result in
             switch result {
             case .success(let urls):
-                pendingFiles.append(contentsOf: urls)
+                // Cycle K.4: De-duplicate against the existing
+                // pending-files list. `fileImporter` with
+                // `allowsMultipleSelection: true` can occasionally
+                // return the same URL twice (rare iCloud / Files-app
+                // provider quirk), and the user can also re-open the
+                // picker and re-select a file already in the chip
+                // strip. Without this filter the same file would be
+                // uploaded N times and shown as N chips.
+                let appended = PendingFilesDeduper.dedupe(
+                    existing: pendingFiles,
+                    new: urls
+                )
+                pendingFiles.append(contentsOf: appended)
             case .failure(let error):
-                viewModel.error = error.localizedDescription
+                // Cycle K.3: Swallow user-initiated cancellation
+                // silently. `fileImporter` reports "user tapped
+                // Cancel" via `.failure(...)` — that's a normal user
+                // action, not an error, and surfacing it as a generic
+                // error alert was both confusing and annoying. See
+                // `FileImporterErrorClassifier.isCancellation` for the
+                // exact predicates.
+                if !FileImporterErrorClassifier.isCancellation(error) {
+                    viewModel.error = error.localizedDescription
+                }
             }
         }
     }
@@ -862,5 +956,75 @@ private extension View {
         #else
         self
         #endif
+    }
+}
+
+// MARK: - File-importer error classification (Cycle K.3)
+
+/// Classifies errors returned by SwiftUI's `.fileImporter` completion
+/// handler.
+///
+/// `fileImporter` reports user-initiated cancellation (the user tapped
+/// "Cancel" in the document picker) via its `.failure` case. Surfacing
+/// that as a generic error alert is both confusing and annoying —
+/// cancellation is a normal user action, not an error.
+///
+/// The exact error type depends on the OS version, the document
+/// provider, and whether the picker was dismissed via Cancel vs. a
+/// swipe-down:
+///   - iOS 16+ / SwiftUI's preferred path: `CancellationError`
+///   - iOS 15 / older document providers: `URLError(.cancelled)`
+///   - macOS (NSSavePanel / NSOpenPanel dismiss): occasionally
+///     `CocoaError(.userCancelled)`
+///
+/// Marked `internal` (not `private`) so `@testable import` tests can
+/// verify the classification without triggering a real picker
+/// presentation.
+enum FileImporterErrorClassifier {
+    /// Returns `true` when the error represents a user-initiated
+    /// cancellation of the file picker. Callers should ignore such
+    /// errors instead of surfacing them to the user.
+    static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let urlError = error as? URLError, urlError.code == .cancelled { return true }
+        if let cocoa = error as? CocoaError, cocoa.code == .userCancelled { return true }
+        return false
+    }
+}
+
+// MARK: - Pending-files deduplication (Cycle K.4)
+
+/// De-duplicates file URLs selected via `.fileImporter` against the
+/// already-pending list.
+///
+/// `fileImporter` with `allowsMultipleSelection: true` can return the
+/// same URL twice (a rare iCloud / Files-app provider quirk), and the
+/// user can re-open the picker and re-select a file already shown in
+/// the chip strip. Without this filter the same file would be uploaded
+/// N times and shown as N chips.
+///
+/// Marked `internal` (not `private`) so `@testable import` tests can
+/// verify the dedup logic directly.
+enum PendingFilesDeduper {
+    /// Returns the subset of `new` that is neither already present in
+    /// `existing` nor a duplicate of an earlier entry in `new` itself.
+    /// Order from `new` is preserved.
+    ///
+    /// Two layers of dedup are needed because `fileImporter` with
+    /// `allowsMultipleSelection: true` can return the same URL twice
+    /// in a single completion (rare iCloud / Files-app provider
+    /// quirk), and the user can also re-open the picker and re-select
+    /// a file already shown in the chip strip.
+    static func dedupe(existing: [URL], new: [URL]) -> [URL] {
+        var seen = Set(existing)
+        var result: [URL] = []
+        result.reserveCapacity(new.count)
+        for url in new {
+            if !seen.contains(url) {
+                seen.insert(url)
+                result.append(url)
+            }
+        }
+        return result
     }
 }

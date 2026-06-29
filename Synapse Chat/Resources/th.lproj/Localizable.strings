@@ -277,3 +277,8 @@
 "login.rate_limited.duration_minutes" = "%d นาที";
 "login.rate_limited.duration_hours_minutes" = "%d ชม. %d นาที";
 "login.rate_limited.duration_hours" = "%d ชม.";
+
+/* i18n review v2: context menu actions + memory verifying state */
+"message.context_menu.reply" = "ตอบกลับ";
+"message.context_menu.copy_text" = "คัดลอกข้อความ";
+"memorybrowser.detail.verifying" = "กำลังตรวจสอบ…";

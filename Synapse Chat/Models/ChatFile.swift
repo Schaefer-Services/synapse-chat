@@ -26,15 +26,31 @@ nonisolated struct ChatFile: Codable, Identifiable, Equatable, Sendable {
 
     // MARK: - Convenience
 
-    /// Human-readable file size, e.g. "1.2 KB", "3.4 MB".
+    /// Human-readable file size, e.g. "1.2 KB", "3.4 MB", "2.0 GB".
+    ///
+    /// Defensive handling:
+    ///   - Negative `file_size` is clamped to 0. The backend should
+    ///     never send a negative size, but a bug or schema drift
+    ///     could; without the clamp the format strings would render
+    ///     nonsense like "-1 B" or "-2.5 KB".
+    ///   - Files ≥ 1 GiB render in GB rather than overflowing into
+    ///     "1500.0 MB" — chat attachments can legitimately exceed
+    ///     1 MB (especially video), and rendering megabyte counts
+    ///     past four digits is unreadable.
+    ///   - TB is intentionally NOT added: `Int` arithmetic on
+    ///     `1024*1024*1024*1024` overflows on 32-bit platforms and
+    ///     chat-attachment size limits are well below 1 TB anyway.
     var formattedSize: String {
-        let bytes = Double(file_size)
+        let safeSize = max(0, file_size)
+        let bytes = Double(safeSize)
         if bytes < 1024 {
-            return "\(file_size) B"
+            return "\(safeSize) B"
         } else if bytes < 1024 * 1024 {
             return String(format: "%.1f KB", bytes / 1024)
-        } else {
+        } else if bytes < 1024 * 1024 * 1024 {
             return String(format: "%.1f MB", bytes / (1024 * 1024))
+        } else {
+            return String(format: "%.1f GB", bytes / (1024 * 1024 * 1024))
         }
     }
 

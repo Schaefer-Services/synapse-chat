@@ -185,6 +185,21 @@ final class ChatViewModel: ObservableObject {
             await refreshUnread()
             await refreshStatus()
         } catch {
+            // Cycle K.2: When `.task` (or a manual `Task { await
+            // vm.loadHistory() }`) is cancelled — e.g. the user
+            // navigates away from ChatView during the initial history
+            // load — URLSession aborts the in-flight `data(for:)` call
+            // with `URLError(.cancelled)`. `SynapseAPI.performRaw`
+            // wraps that in `.network(...)`, which the branches below
+            // would otherwise classify as a transport failure (flipping
+            // `isOffline = true`) and surface as a user-facing error
+            // alert. Cancellation is NOT a network failure — bail out
+            // before mutating any published state so the next
+            // appearance of ChatView starts from a clean slate.
+            if Task.isCancelled {
+                isLoading = false
+                return
+            }
             // Bug J11.7: Route auth errors through the session-expiry
             // flow instead of surfacing a generic error alert. A 401
             // here means the JWT expired between the last successful
@@ -534,6 +549,20 @@ final class ChatViewModel: ObservableObject {
                 await refreshUnread()
                 await refreshStatus()
             } catch {
+                // Cycle K.1: When `stopPolling()` (or `deinit`) cancels
+                // this Task, URLSession aborts the in-flight
+                // `data(for:)` call with `URLError(.cancelled)`.
+                // `SynapseAPI.performRaw` wraps that in
+                // `.network(...)`, which the `isNetworkError` branch
+                // below would otherwise classify as a transport
+                // failure and flip `isOffline = true`. Cancellation is
+                // NOT a network failure — bail out before mutating any
+                // published state, otherwise the offline banner would
+                // briefly appear the next time the user opens the chat
+                // (until the next successful poll clears it).
+                if Task.isCancelled {
+                    return
+                }
                 if isAuthError(error) {
                     // Bug J11.3: JWT expired mid-session. Trigger the
                     // logout flow and stop polling — there's no point

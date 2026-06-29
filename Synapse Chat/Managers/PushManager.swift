@@ -304,6 +304,17 @@ final class PushManager: NSObject, ObservableObject {
     /// or, worse, store as a "subscribe to nothing" entry that
     /// silently swallows future notifications. Either way, surfacing
     /// it as an error is safer than silently sending garbage.
+    ///
+    /// **Review v2 — duplicate-token skip:** APNS re-delivers the same
+    /// device token on every app launch, every device unlock, and on
+    /// various other system events. The previous implementation
+    /// unconditionally kicked off a `subscribeToSynapse` network
+    /// request for every delivery, generating steady server load and
+    /// cellular traffic for zero benefit (the server already has the
+    /// subscription). We now skip the re-subscribe when the token is
+    /// unchanged AND `isPushRegistered` is already `true` — a prior
+    /// failed subscribe (`isPushRegistered == false`) still retries on
+    /// the next delivery so transient errors self-heal.
     func setDeviceToken(_ token: Data) {
         // The watchdog succeeded — cancel the timeout.
         apnsWatchdog?.cancel()
@@ -323,13 +334,81 @@ final class PushManager: NSObject, ObservableObject {
         }
 
         let hex = token.map { String(format: "%02x", $0) }.joined()
+
+        // Review v2 (Fix 2): skip the re-subscribe when APNS re-delivers
+        // the same token AND we're already subscribed. We deliberately
+        // do NOT skip when `isPushRegistered` is false — a prior failed
+        // subscribe should be retried on the next token delivery.
+        if deviceToken == hex && isPushRegistered {
+            return
+        }
+
         deviceToken = hex
         // Auto-subscribe now that we have the token (Bug B.2 fix).
         // `[weak self]` so test instances of `PushManager` are
         // deallocated promptly.
-        Task { [weak self] in
+        //
+        // Review v2 (Fix 3): the Task is `@MainActor`-isolated so the
+        // post-subscribe rollback check can touch MainActor state
+        // directly. `autoSubscribe(token:)` re-checks `deviceToken`
+        // after the subscribe completes; if logout cleared it while
+        // the subscribe was in flight, the rollback flips
+        // `isPushRegistered` back to `false` and defensively
+        // unsubscribes — see `autoSubscribe(token:)` for the rationale.
+        Task { @MainActor [weak self] in
             guard let self = self else { return }
-            await self.subscribeToSynapse(token: hex)
+            await self.autoSubscribe(token: hex)
+        }
+    }
+
+    /// Subscribes to the Synapse push gateway, then rolls back if the
+    /// device token was cleared (by `handleUserLoggedOut`) while the
+    /// subscribe network call was in flight.
+    ///
+    /// **Review v2 — subscribe/logout race (Fix 3):** Before this fix,
+    /// a subscribe that completed AFTER logout would unconditionally
+    /// flip `isPushRegistered` back to `true`, leaving the UI showing
+    /// "push is on" for a logged-out user AND leaving a stale
+    /// subscription on the server (so the device kept receiving push
+    /// notifications for the account the user had just logged out of).
+    ///
+    /// The race window is small but real: `setDeviceToken` kicks off
+    /// `subscribeToSynapse` (one network round-trip); if the user
+    /// logs out before that round-trip completes, `handleUserLoggedOut`
+    /// runs concurrently and clears `deviceToken` + unsubscribes. When
+    /// the subscribe round-trip then completes, its `isPushRegistered
+    /// = true` clobbers the logout's `isPushRegistered = false`.
+    ///
+    /// The fix re-checks `deviceToken` AFTER the subscribe await
+    /// completes. If logout cleared it, we:
+    ///   1. Reset `isPushRegistered = false` (undoing the subscribe's
+    ///      optimistic `= true`).
+    ///   2. Send a defensive `unsubscribePush` so the server doesn't
+    ///      keep the stale subscription we just created. This is
+    ///      idempotent — if `handleUserLoggedOut`'s own unsubscribe
+    ///      already removed it, this second call is a harmless no-op.
+    ///
+    /// This method is `internal` (not `private`) so the rollback path
+    /// can be exercised directly by unit tests without relying on
+    /// timing-sensitive race reproduction. The race itself is
+    /// inherently non-deterministic; the rollback logic is what makes
+    /// it correct, and that logic is what the tests cover.
+    func autoSubscribe(token: String) async {
+        await subscribeToSynapse(token: token)
+        // Re-check after the await — logout may have cleared
+        // `deviceToken` while we were waiting for the server. Both
+        // this access and the `isPushRegistered` write happen on
+        // MainActor (this method is MainActor-isolated), so they
+        // cannot race with `handleUserLoggedOut`.
+        guard deviceToken != nil else {
+            isPushRegistered = false
+            // Defensive cleanup: the subscribe we just sent created a
+            // server-side subscription for a now-logged-out device.
+            // Remove it. `try?` because the subscription may already
+            // have been removed by `handleUserLoggedOut`'s own
+            // unsubscribe call — a 404 here is expected and harmless.
+            try? await api.unsubscribePush(endpoint: "apns://\(token)")
+            return
         }
     }
 
@@ -390,6 +469,46 @@ final class PushManager: NSObject, ObservableObject {
             print("[PushManager] unsubscribe failed: \(error.localizedDescription)")
             #endif
         }
+    }
+
+    /// Disables push notifications for this device. Unsubscribes from
+    /// the Synapse push gateway AND unregisters from APNS so the user
+    /// stops receiving notifications entirely. Safe to call when push
+    /// is not currently registered (no-op).
+    ///
+    /// Bug J14.1: Previously, toggling push OFF in Settings only
+    /// persisted the `pushEnabled` preference but the device stayed
+    /// subscribed to both APNS and the Synapse push gateway. The user
+    /// kept receiving notifications despite the toggle being off — the
+    /// ONLY way to actually stop them was to uninstall the app or log
+    /// out. This method provides the missing "actually turn off push"
+    /// behaviour, called from `SettingsView` when the toggle flips to
+    /// OFF.
+    ///
+    /// We deliberately do NOT clear `deviceToken` here — the APNS
+    /// token is still valid and can be reused if the user re-enables
+    /// push. `unregisterForRemoteNotifications` stops the system from
+    /// delivering notifications; a subsequent
+    /// `registerForRemoteNotifications` (when the user re-enables)
+    /// re-arms delivery, usually re-delivering the same token.
+    ///
+    /// Marked `internal` (not `private`) so `@testable import` tests
+    /// can verify the unsubscribe + unregister behaviour without
+    /// relying on the SwiftUI toggle.
+    func disablePush() async {
+        if let token = deviceToken {
+            await unsubscribeFromSynapse(token: token)
+        }
+        #if os(iOS)
+        DispatchQueue.main.async {
+            UIApplication.shared.unregisterForRemoteNotifications()
+        }
+        #endif
+        // `unsubscribeFromSynapse` already set isPushRegistered = false,
+        // but set it here too for the case where deviceToken was nil
+        // (e.g. APNS never delivered a token) — the toggle should
+        // still reflect "push is off" regardless.
+        isPushRegistered = false
     }
 
     // MARK: - Logout handling

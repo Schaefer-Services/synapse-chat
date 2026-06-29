@@ -840,4 +840,113 @@ final class SecurityReviewTests: XCTestCase {
         XCTAssertNil(auth.currentUser,
                      "No user profile must be cached after a malformed response")
     }
+
+    // MARK: - 5b. PushManager.handleInlineReply direct tests (Issue #B.1)
+
+    /// `handleInlineReply` with non-empty text must succeed via
+    /// `api.sendMessage` and post `.synapsePushTapped` so the
+    /// foreground chat refreshes immediately. The existing
+    /// `testPushReplySendsMessageWithTypedText` only verifies the
+    /// API contract (calling `api.sendMessage` directly) — this
+    /// test exercises the PushManager method itself, covering the
+    /// trimming, the network call, and the notification post.
+    @MainActor
+    func testPushManagerHandleInlineReplySuccessPostsRefreshNotification() async {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+        let pushManager = PushManager(api: api, apnsTimeout: 60)
+
+        var sendCallCount = 0
+        MockURLProtocol.handler = { request in
+            if request.url!.path.contains("/chat/send") {
+                sendCallCount += 1
+                let body: [String: Any] = [
+                    "id": 1, "role": "human", "content": "hello",
+                    "created_at": 1, "read_at": NSNull(),
+                    "reply_to_id": NSNull(), "quoted_content": NSNull(),
+                    "quoted_role": NSNull(), "files": NSNull()
+                ]
+                return MockURLProtocol.ok(json: body, for: request.url!)
+            }
+            return MockURLProtocol.ok(json: ["status": "ok"], for: request.url!)
+        }
+
+        let expectation = XCTestExpectation(description: ".synapsePushTapped posted after inline reply")
+        let observer = NotificationCenter.default.addObserver(
+            forName: .synapsePushTapped,
+            object: nil,
+            queue: .main
+        ) { _ in expectation.fulfill() }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        await pushManager.handleInlineReply(text: "hello", replyToMessageId: nil)
+
+        XCTAssertEqual(sendCallCount, 1,
+                       "handleInlineReply must call /chat/send exactly once")
+        await fulfillment(of: [expectation], timeout: 2.0)
+    }
+
+    /// `handleInlineReply` with empty (or whitespace-only) text must
+    /// return early WITHOUT calling /chat/send and WITHOUT posting
+    /// `.synapsePushTapped`. Guards against an accidental iOS
+    /// notification-tap-with-empty-text generating a no-op network
+    /// request and a spurious refresh.
+    @MainActor
+    func testPushManagerHandleInlineReplyEmptyTextDoesNothing() async {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+        let pushManager = PushManager(api: api, apnsTimeout: 60)
+
+        // Handler must NEVER be invoked.
+        MockURLProtocol.handler = { _ in
+            XCTFail("No network call should be made for empty inline-reply text")
+            return (Data(), HTTPURLResponse(
+                url: URL(string: "https://x")!,
+                statusCode: 500, httpVersion: nil, headerFields: nil)!)
+        }
+
+        var notificationPosted = false
+        let observer = NotificationCenter.default.addObserver(
+            forName: .synapsePushTapped,
+            object: nil,
+            queue: .main
+        ) { _ in notificationPosted = true }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        await pushManager.handleInlineReply(text: "   ", replyToMessageId: 42)
+
+        XCTAssertFalse(notificationPosted,
+                       "Empty-text inline reply must NOT post .synapsePushTapped")
+    }
+
+    /// `unsubscribeFromSynapse(token:)` on a network failure must
+    /// NOT clear `isPushRegistered`. The user-visible state must
+    /// reflect "push is still on" — the next poll will retry the
+    /// unsubscribe. Without this guard, a transient network blip
+    /// during logout would leave the UI showing "push is off" while
+    /// the server still has the subscription (causing continued
+    /// notifications the user thought they'd disabled).
+    @MainActor
+    func testPushManagerUnsubscribeFromSynapseFailureDoesNotChangeState() async {
+        let api = makeMockAPI()
+        api.keychain.save(token: "jwt-test")
+        let pushManager = PushManager(api: api, apnsTimeout: 60)
+
+        // Seed a successful subscription first so isPushRegistered is true.
+        MockURLProtocol.handler = { request in
+            MockURLProtocol.ok(json: ["status": "ok"], for: request.url!)
+        }
+        await pushManager.subscribeToSynapse(token: "deadbeef")
+        XCTAssertTrue(pushManager.isPushRegistered,
+                      "Precondition: must be subscribed before unsubscribe failure")
+
+        // Now flip the mock to fail and attempt to unsubscribe.
+        MockURLProtocol.handler = { _ in
+            throw URLError(.notConnectedToInternet)
+        }
+        await pushManager.unsubscribeFromSynapse(token: "deadbeef")
+
+        XCTAssertTrue(pushManager.isPushRegistered,
+                       "Unsubscribe failure must NOT clear isPushRegistered — the server may still have the subscription")
+    }
 }

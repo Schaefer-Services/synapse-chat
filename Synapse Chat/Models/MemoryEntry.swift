@@ -38,9 +38,25 @@ nonisolated struct MemoryEntry: Codable, Identifiable, Equatable, Sendable {
     // MARK: - Convenience
 
     /// Human-readable confidence as a percentage string, e.g. "85%".
+    ///
+    /// Defensive handling for backend schema drift:
+    ///   - `nil` (or non-finite NaN/Infinity) → returns `nil` so the UI
+    ///     skips the row entirely. `Int(NaN * 100)` would otherwise
+    ///     TRAP at runtime (`Fatal error: Double value cannot be
+    ///     converted to Int because it is either outside of the valid
+    ///     range or not finite`), which would crash the entire memory
+    ///     browser when one malformed entry came back from `/memory`.
+    ///   - Out-of-range finite values (e.g. 1.5, -0.2) are clamped to
+    ///     [0, 1] so the label never reads "150%" or "-20%". The
+    ///     backend's `confidence` is documented as a probability in
+    ///     [0, 1]; values outside that range are backend bugs and
+    ///     silently coercing them keeps the UI sane without masking
+    ///     the underlying data (the raw `confidence` is still
+    ///     observable on the model for callers that need it).
     var confidenceLabel: String? {
-        guard let c = confidence else { return nil }
-        return "\(Int(c * 100))%"
+        guard let c = confidence, c.isFinite else { return nil }
+        let clamped = min(max(c, 0), 1)
+        return "\(Int(clamped * 100))%"
     }
 
     /// Formatted creation date (or `nil` if `created_at` is missing).

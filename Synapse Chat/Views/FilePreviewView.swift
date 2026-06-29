@@ -64,6 +64,31 @@
 //         to `.contain` so the container provides a grouping context
 //         while the buttons remain independently focusable.
 //
+//  Review fix (round 3):
+//    F.6  `FilePreviewBodyView.canPreview` defaulted to `true` and was
+//         only corrected in `.onAppear`. For an un-previewable file
+//         (e.g. `.zip`, `.exe`) this meant the `FileQuickLookController`
+//         was instantiated for the first body evaluation and then
+//         replaced by `FilePreviewFallbackView` on the next runloop
+//         turn — a one-frame flash of an empty QuickLook controller
+//         (and on some devices an "Cannot preview file" placeholder
+//         from QL itself before the swap). The check is now performed
+//         synchronously in `init` via `FilePreviewHelper.canPreview`,
+//         so the correct child view is rendered on the very first
+//         body evaluation. `FilePreviewHelper.initialCanPreviewState`
+//         is extracted as a thin static wrapper so the init logic can
+//         be unit-tested without instantiating the SwiftUI view.
+//    F.7  `FilePreviewHelper.formattedFileSize(at:)` configured
+//         `ByteCountFormatter.allowedUnits` to `[.useKB, .useMB, .useGB]`,
+//         which means files smaller than 1 KB were rendered as
+//         "0 KB" (the formatter is forbidden from using the bytes
+//         unit). For a 200-byte `.sh` script or a 500-byte `.pem`
+//         certificate the user saw "0 KB" — technically correct but
+//         misleading, and especially confusing in the fallback UI
+//         which is the only place the user can see the size at all.
+//         Added `.useBytes` so the formatter picks the most
+//         appropriate unit for any file size.
+//
 
 import SwiftUI
 #if canImport(QuickLook)
@@ -121,8 +146,28 @@ private struct FilePreviewBodyView: View {
     let fileURL: URL
     @Binding var isPresented: Bool
 
-    @State private var canPreview: Bool = true
+    // F.6: `canPreview` is now computed synchronously in `init`
+    // (via `FilePreviewHelper.initialCanPreviewState`) so the correct
+    // child view is rendered on the very first body evaluation. The
+    // previous design defaulted this to `true` and corrected it in
+    // `.onAppear`, which flashed an empty QuickLook controller for
+    // one frame on un-previewable files (and on some devices showed
+    // QL's own "Cannot preview file" placeholder before the swap).
+    @State private var canPreview: Bool
     @State private var showingOpenIn: Bool = false
+
+    init(fileURL: URL, isPresented: Binding<Bool>) {
+        self.fileURL = fileURL
+        self._isPresented = isPresented
+        // F.6: Compute the initial previewability synchronously.
+        // `FilePreviewHelper.canPreview` is a pure extension-set
+        // lookup (no I/O), so this is cheap and safe to call from
+        // `init`. Wrapping it in `initialCanPreviewState` keeps the
+        // init logic unit-testable.
+        self._canPreview = State(
+            initialValue: FilePreviewHelper.initialCanPreviewState(fileURL: fileURL)
+        )
+    }
 
     var body: some View {
         Group {
@@ -135,15 +180,6 @@ private struct FilePreviewBodyView: View {
                     showingOpenIn: $showingOpenIn
                 )
             }
-        }
-        .onAppear {
-            // F.1: Check up-front so we don't hand an un-previewable
-            // file to QLPreviewController, which would otherwise
-            // show its own (poor) error placeholder. `canPreview`
-            // is a class method that's safe to call from any thread,
-            // but we read it on the main thread here for simplicity
-            // — it's a single dictionary lookup.
-            canPreview = FilePreviewHelper.canPreview(fileURL: fileURL)
         }
         // The "Open In…" sheet lives here so it can be presented
         // above whichever child view is currently showing.
@@ -483,6 +519,17 @@ enum FilePreviewHelper {
         canPreviewUTType(fileURL: fileURL)
     }
 
+    /// F.6: Computes the initial value for `FilePreviewBodyView`'s
+    /// `canPreview` @State. Extracted as a named static function (and
+    /// a thin wrapper around `canPreview(fileURL:)`) so the init
+    /// logic is unit-testable without instantiating the SwiftUI view
+    /// — the test pins the contract that `FilePreviewBodyView.init`
+    /// must call this function (rather than hardcoding `true` and
+    /// correcting in `.onAppear`, which is the bug being fixed).
+    static func initialCanPreviewState(fileURL: URL) -> Bool {
+        canPreview(fileURL: fileURL)
+    }
+
     /// Heuristic that checks the file's `UTType` against a curated
     /// allow-list of types QuickLook is known to render well.
     ///
@@ -525,9 +572,20 @@ enum FilePreviewHelper {
 
     /// Returns a human-readable file size string (e.g. "1.2 MB") for
     /// the file at the given URL, or "—" if the size can't be read.
+    ///
+    /// F.7: `allowedUnits` now includes `.useBytes`. Previously the
+    /// formatter was restricted to KB/MB/GB, which meant files
+    /// smaller than 1 KB rendered as "0 KB" — technically correct
+    /// (rounded down) but misleading, especially in the fallback UI
+    /// where the size row is the user's only signal that the file
+    /// actually exists and is non-empty. With `.useBytes` included,
+    /// `ByteCountFormatter` picks the most appropriate unit for any
+    /// file size: 500 bytes → "500 bytes", 1.5 KB → "1.5 KB",
+    /// 1 MB → "1 MB". This doesn't change the formatting of larger
+    /// files (the formatter still prefers KB/MB/GB when appropriate).
     static func formattedFileSize(at url: URL) -> String {
         let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        formatter.allowedUnits = [.useBytes, .useKB, .useMB, .useGB]
         formatter.countStyle = .file
 
         do {

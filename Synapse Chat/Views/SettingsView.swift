@@ -222,6 +222,15 @@ struct SettingsView: View {
                         // "push is on" but no notifications arrive. We
                         // gate on `auth.isAuthenticated` because there's
                         // no point subscribing a logged-out device.
+                        //
+                        // Bug J14.1: When the user DISABLES push, we must
+                        // actually unsubscribe from the Synapse push
+                        // gateway AND unregister from APNS — previously
+                        // the toggle only persisted the preference but the
+                        // device stayed subscribed, so the user kept
+                        // receiving notifications despite the toggle being
+                        // off. `PushManager.disablePush()` encapsulates
+                        // both operations.
                         .compatibleOnChange(of: settings.pushEnabled) {
                             if settings.pushEnabled && auth.isAuthenticated {
                                 Task { @MainActor in
@@ -229,6 +238,15 @@ struct SettingsView: View {
                                     if pushManager.isAuthorized {
                                         pushManager.registerForRemoteNotifications()
                                     }
+                                }
+                            } else if !settings.pushEnabled {
+                                // Bug J14.1: Actually turn off push —
+                                // unsubscribe from Synapse and unregister
+                                // from APNS so notifications stop arriving.
+                                // Safe to call even if push was never
+                                // registered (no-op when no device token).
+                                Task { @MainActor in
+                                    await pushManager.disablePush()
                                 }
                             }
                         }

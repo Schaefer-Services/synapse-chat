@@ -277,3 +277,8 @@
 "login.rate_limited.duration_minutes" = "%d мин";
 "login.rate_limited.duration_hours_minutes" = "%d ч %d мин";
 "login.rate_limited.duration_hours" = "%d ч";
+
+/* i18n review v2: context menu actions + memory verifying state */
+"message.context_menu.reply" = "Ответить";
+"message.context_menu.copy_text" = "Копировать текст";
+"memorybrowser.detail.verifying" = "Проверка…";

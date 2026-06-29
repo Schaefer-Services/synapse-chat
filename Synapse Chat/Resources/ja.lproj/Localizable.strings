@@ -277,3 +277,8 @@
 "login.rate_limited.duration_minutes" = "%d分";
 "login.rate_limited.duration_hours_minutes" = "%d時間%d分";
 "login.rate_limited.duration_hours" = "%d時間";
+
+/* i18n review v2: context menu actions + memory verifying state */
+"message.context_menu.reply" = "返信";
+"message.context_menu.copy_text" = "テキストをコピー";
+"memorybrowser.detail.verifying" = "確認中…";

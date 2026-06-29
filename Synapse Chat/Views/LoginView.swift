@@ -33,9 +33,11 @@ struct LoginView: View {
     @State private var isShowingRegister: Bool = false
     @FocusState private var focusedField: Field?
 
-    /// Shared rate limiter — persists across view re-creation.
-    /// Owned by the View as a plain property (not @StateObject) because
-    /// it has no @Published state; the UI reads it via @State refresh.
+    /// Per-view rate-limiter instance. The instance itself is recreated
+    /// on every body evaluation (it has no `@Published` state, so it
+    /// can't be a `@StateObject`), but the underlying attempt counters
+    /// persist in `UserDefaults` — so the rate-limit budget survives
+    /// view re-creation, app backgrounding, and process relaunch.
     private let rateLimiter = LoginRateLimiter()
 
     private enum Field: Hashable {

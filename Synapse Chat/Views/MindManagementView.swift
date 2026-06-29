@@ -66,6 +66,19 @@
 //         `isLoading` is true and the list is non-empty, so the user
 //         gets feedback that a refresh is in progress.
 //
+//  Review fixes (round 3):
+//    M.7  `setKey(_:)` reused `copiedKeyId` to trigger a re-render
+//         after "Use this Mind" was tapped. Because `copiedKeyId` is
+//         also the source of truth for the "Copied ✓" indicator
+//         (added in M.5), tapping "Use this Mind" caused the wrong
+//         indicator to appear next to the Copy Key button — the user
+//         got "Copied ✓" feedback for an action that didn't copy
+//         anything. Fixed by introducing a separate `setKeyId`
+//         state and a `MindRowConfirmation` enum that distinguishes
+//         the two transient confirmations. The "Use this Mind"
+//         button now shows its own "✓" indicator, and the Copy Key
+//         indicator only fires for actual clipboard writes.
+//
 //  Architectural note (MVVM violation — tracked as technical debt):
 //    Both `MindManagementView` and its embedded `CreateMindView` hold
 //    their own `SynapseAPI.shared` reference and call `listMinds`,
@@ -92,6 +105,32 @@ struct MindManagementView: View {
     @State private var isLoading = false
     @State private var showingCreateSheet = false
     @State private var copiedKeyId: String?
+
+    /// M.7: Tracks which Mind was just activated via "Use this Mind"
+    /// (or "Use this Mind & Close" in the Create sheet). Decoupled
+    /// from `copiedKeyId` so the "Copied ✓" indicator only fires for
+    /// actual clipboard writes — previously `setKey(_:)` reused
+    /// `copiedKeyId`, which made the Copy Key button flash "Copied ✓"
+    /// after the user tapped "Use this Mind", even though no copy
+    /// happened. Drives a separate "✓" indicator next to the
+    /// "Use this Mind" button via `MindRowConfirmation.setAsActive`.
+    @State private var setKeyId: String?
+
+    /// Bug J4.1: Stores the deferred Task that clears `copiedKeyId`
+    /// after the 2-second confirmation window. Previously, tapping
+    /// Copy Key twice within 2s caused the FIRST tap's Task to wake
+    /// and clear the indicator prematurely — the second tap should
+    /// have reset the timer but couldn't because the first Task was
+    /// still sleeping. Cancelling the prior Task before starting a
+    /// new one ensures the indicator stays visible for the full 2s
+    /// after the MOST RECENT tap.
+    @State private var copiedKeyResetTask: Task<Void, Never>?
+
+    /// Bug J4.1: Same as `copiedKeyResetTask` but for the `setKeyId`
+    /// indicator ("✓" next to "Use this Mind"). Cancels the prior
+    /// Task before starting a new one so repeated taps don't clear
+    /// the indicator prematurely.
+    @State private var setKeyResetTask: Task<Void, Never>?
 
     /// M.4: Drives the full-screen error placeholder. Set only by
     /// `loadMinds()` failures (where the list is empty and a
@@ -295,7 +334,16 @@ struct MindManagementView: View {
             ForEach(minds) { mind in
                 MindRowView(
                     mind: mind,
-                    isCopied: copiedKeyId == mind.id,
+                    // M.7: Resolve the row's transient confirmation
+                    // (none / copied / set-as-active) via the pure
+                    // `MindRowConfirmation.resolve` helper so the
+                    // logic is unit-testable without instantiating
+                    // the SwiftUI view.
+                    confirmation: MindRowConfirmation.resolve(
+                        for: mind.id,
+                        copiedKeyId: copiedKeyId,
+                        setKeyId: setKeyId
+                    ),
                     isActive: ActiveMindStore.isActive(mind.id),
                     onCopyKey: { copyKey(mind) },
                     onSetKey: { setKey(mind) },
@@ -375,11 +423,17 @@ struct MindManagementView: View {
         NSPasteboard.general.setString(key, forType: .string)
         #endif
 
+        // Bug J4.1: Cancel any prior reset Task before starting a
+        // new one. Without this, tapping Copy Key twice within 2s
+        // caused the FIRST tap's Task to wake after 2s and clear
+        // the indicator — even though the second tap should have
+        // extended the window. Cancelling ensures only the most
+        // recent tap's Task is active.
+        copiedKeyResetTask?.cancel()
         copiedKeyId = mind.id
-        // Reset the "copied" indicator after 2 seconds.
-        Task { @MainActor in
+        copiedKeyResetTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_000_000_000)
-            if copiedKeyId == mind.id {
+            if !Task.isCancelled && copiedKeyId == mind.id {
                 copiedKeyId = nil
             }
         }
@@ -393,17 +447,36 @@ struct MindManagementView: View {
     /// whose `mind_key` is locally available (i.e. just-created
     /// Minds) — for Minds from the list endpoint, `mind_key` is
     /// typically nil and `setKey` is a no-op anyway.
+    ///
+    /// M.7: The transient confirmation now writes to `setKeyId`
+    /// (NOT `copiedKeyId`) so the "Copied ✓" indicator stays
+    /// associated with actual clipboard writes. The "Use this Mind"
+    /// button shows its own "✓" indicator via
+    /// `MindRowConfirmation.setAsActive`, driven by `setKeyId`.
+    /// `setKeyId` is also the @State mutation that triggers the
+    /// re-render needed for `isActive` (which reads
+    /// `ActiveMindStore`) to flip on screen.
     private func setKey(_ mind: Mind) {
         guard let key = mind.mind_key, !key.isEmpty else { return }
         api.setMindKey(key)
         ActiveMindStore.setActive(mind.id)
         alertState = nil
-        // Show a brief confirmation.
-        copiedKeyId = mind.id
-        Task { @MainActor in
+        // M.7: Trigger a re-render so the `isActive` checkmark next
+        // to the Mind name and the "Set as active ✓" button label
+        // appear immediately. The "✓" indicator next to the
+        // "Use this Mind" button is driven by the same state via
+        // `MindRowConfirmation.setAsActive`.
+        //
+        // Bug J4.1: Cancel any prior reset Task before starting a
+        // new one, mirroring `copyKey`. Without this, tapping
+        // "Use this Mind" twice within 2s caused the first tap's
+        // Task to clear the indicator prematurely.
+        setKeyResetTask?.cancel()
+        setKeyId = mind.id
+        setKeyResetTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_000_000_000)
-            if copiedKeyId == mind.id {
-                copiedKeyId = nil
+            if !Task.isCancelled && setKeyId == mind.id {
+                setKeyId = nil
             }
         }
     }
@@ -444,17 +517,66 @@ enum MindAlertState: Identifiable {
     }
 }
 
+// MARK: - Row confirmation (M.7)
+
+/// The transient confirmation (if any) that should be shown on a
+/// `MindRowView` after the user taps "Copy Key" or "Use this Mind".
+///
+/// M.7: `MindManagementView` previously reused a single `copiedKeyId`
+/// state for both actions, which made the "Copied ✓" indicator fire
+/// after "Use this Mind" — misleading feedback for an action that
+/// doesn't touch the clipboard. The enum below distinguishes the two
+/// so the row can show the right indicator next to the right button.
+///
+/// Internal (not private) so the regression tests in
+/// `SettingsMemoryReviewTests.swift` can verify the resolution logic
+/// without instantiating the SwiftUI view.
+enum MindRowConfirmation: Equatable {
+    /// No transient confirmation is active for this row.
+    case none
+    /// The user just tapped "Copy Key" — show "✓" next to the
+    /// Copy Key button.
+    case copied
+    /// The user just tapped "Use this Mind" — show "✓" next to
+    /// the "Use this Mind" button. The persistent `isActive`
+    /// checkmark next to the Mind name is rendered separately and
+    /// is not part of this enum.
+    case setAsActive
+
+    /// Resolves which (if any) transient confirmation should be
+    /// shown for the row with the given Mind ID, based on the
+    /// parent's `copiedKeyId` and `setKeyId` state.
+    ///
+    /// `copied` takes precedence over `setAsActive` because the
+    /// Copy Key button is the more recent action — if the user
+    /// tapped Copy Key after Use this Mind within the 2-second
+    /// confirmation window, the Copy Key feedback is the more
+    /// relevant signal. (In practice the two actions write to
+    /// independent state vars, so only one is non-nil at a time,
+    /// but the precedence rule keeps the behaviour deterministic
+    /// if a future change ever lets both be non-nil.)
+    static func resolve(
+        for mindId: String,
+        copiedKeyId: String?,
+        setKeyId: String?
+    ) -> MindRowConfirmation {
+        if copiedKeyId == mindId { return .copied }
+        if setKeyId == mindId { return .setAsActive }
+        return .none
+    }
+}
+
 // MARK: - Mind Row
 
 private struct MindRowView: View {
     let mind: Mind
-    /// M.5: Briefly `true` after the user taps "Copy Key" or
-    /// "Use this Mind", so the row can show a transient
-    /// "Copied ✓" / "Set ✓" confirmation. Previously this
-    /// parameter was declared but never read, leaving the user
-    /// with no visual feedback that the clipboard write
-    /// succeeded.
-    let isCopied: Bool
+    /// M.7: Replaces the dead `isCopied: Bool` parameter with a
+    /// three-way enum that distinguishes "no confirmation",
+    /// "Copied ✓" (after Copy Key), and "✓" (after Use this Mind).
+    /// The previous design reused `copiedKeyId` for both actions,
+    /// so tapping "Use this Mind" incorrectly flashed the "Copied ✓"
+    /// label next to the Copy Key button.
+    let confirmation: MindRowConfirmation
     let isActive: Bool
     let onCopyKey: () -> Void
     let onSetKey: () -> Void
@@ -503,15 +625,29 @@ private struct MindRowView: View {
             // Action buttons
             HStack(spacing: 12) {
                 if mind.hasMindKey {
-                    Button {
-                        onSetKey()
-                    } label: {
-                        Label(LocalizedStringKey(isActive ? "mindmanagement.set_active" : "mindmanagement.use_mind"), systemImage: "checkmark.circle")
-                            .font(.caption)
+                    HStack(spacing: 4) {
+                        Button {
+                            onSetKey()
+                        } label: {
+                            Label(LocalizedStringKey(isActive ? "mindmanagement.set_active" : "mindmanagement.use_mind"), systemImage: "checkmark.circle")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .accessibilityHint(NSLocalizedString("mindmanagement.accessibility.set_active_hint", comment: ""))
+
+                        // M.7: Transient "✓" indicator next to the
+                        // "Use this Mind" button, shown for ~2 seconds
+                        // after the user taps it. Decoupled from the
+                        // Copy Key indicator (below) so each action
+                        // gets its own feedback next to its own button.
+                        if confirmation == .setAsActive {
+                            Image(systemName: "checkmark")
+                                .font(.caption2)
+                                .foregroundColor(.green)
+                                .accessibilityHidden(true)
+                        }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .accessibilityHint(NSLocalizedString("mindmanagement.accessibility.set_active_hint", comment: ""))
 
                     HStack(spacing: 4) {
                         Button {
@@ -526,12 +662,18 @@ private struct MindRowView: View {
 
                         // M.5: Transient "Copied ✓" indicator that
                         // appears for ~2 seconds after the user taps
-                        // Copy Key (or Use this Mind, which reuses
-                        // the same `copiedKeyId` state in the parent).
-                        // Gives the user confirmation that the
-                        // clipboard write actually succeeded —
+                        // Copy Key. Gives the user confirmation that
+                        // the clipboard write actually succeeded —
                         // previously there was no feedback at all.
-                        if isCopied {
+                        //
+                        // M.7: Now driven by `confirmation == .copied`
+                        // (which in turn is driven by the parent's
+                        // `copiedKeyId` state) instead of the old
+                        // `isCopied` boolean. Because `setKey(_:)`
+                        // no longer touches `copiedKeyId`, tapping
+                        // "Use this Mind" can no longer trigger this
+                        // indicator.
+                        if confirmation == .copied {
                             Image(systemName: "checkmark")
                                 .font(.caption2)
                                 .foregroundColor(.green)
@@ -593,6 +735,13 @@ private struct CreateMindView: View {
     // now — you won't be able to see it again" carried extra weight
     // because there was no feedback that the copy actually happened.
     @State private var didCopyKey = false
+    /// Bug J4.1: Stores the deferred Task that clears `didCopyKey`
+    /// after the 2-second confirmation window. Cancelling the prior
+    /// Task before starting a new one ensures repeated taps don't
+    /// clear the indicator prematurely (the first tap's Task would
+    /// otherwise wake after 2s and clear the indicator even though
+    /// the second tap should have extended the window).
+    @State private var copyKeyResetTask: Task<Void, Never>?
 
     let onCreated: (Mind) -> Void
 
@@ -644,10 +793,18 @@ private struct CreateMindView: View {
                                     // confirmation for ~2 seconds so
                                     // the user knows the clipboard
                                     // write actually happened.
+                                    //
+                                    // Bug J4.1 (fix): Cancel the prior
+                                    // reset Task before starting a new
+                                    // one. Without this, tapping the
+                                    // button twice within 2s caused
+                                    // the first Task to wake and clear
+                                    // the indicator prematurely.
+                                    copyKeyResetTask?.cancel()
                                     didCopyKey = true
-                                    Task { @MainActor in
+                                    copyKeyResetTask = Task { @MainActor in
                                         try? await Task.sleep(nanoseconds: 2_000_000_000)
-                                        if didCopyKey {
+                                        if !Task.isCancelled {
                                             didCopyKey = false
                                         }
                                     }

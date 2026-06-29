@@ -277,3 +277,8 @@
 "login.rate_limited.duration_minutes" = "%d मि.";
 "login.rate_limited.duration_hours_minutes" = "%d घं. %d मि.";
 "login.rate_limited.duration_hours" = "%d घं.";
+
+/* i18n review v2: context menu actions + memory verifying state */
+"message.context_menu.reply" = "उत्तर दें";
+"message.context_menu.copy_text" = "टेक्स्ट कॉपी करें";
+"memorybrowser.detail.verifying" = "पुष्टि कर रहा है…";
