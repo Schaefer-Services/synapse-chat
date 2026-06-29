@@ -57,57 +57,221 @@ final class LocalizationTests: XCTestCase {
 
     // MARK: - Helpers
 
-    /// Returns the URL of the `Resources/<lang>.lproj/Localizable.strings`
-    /// file inside the main app bundle (resolved relative to the test
-    /// bundle's `SOURCE_ROOT`).
+    /// Returns the URL of the compiled `Localizable.strings` file for the
+    /// given language, loaded from the app bundle (which is always present
+    /// at test time). Falls back to the source tree for developer-machine
+    /// convenience.
     ///
-    /// Tests run with `SOURCE_ROOT` pointing at the project root, so we
-    /// can build an absolute path regardless of which simulator/host
-    /// the test is running on.
+    /// Resolution order:
+    ///   1. `Bundle.main` / host app bundle (`TEST_HOST` is set, so
+    ///      `Bundle.main` points at the app's `.app` bundle).
+    ///   2. The test bundle (`Bundle(for: LocalizationTests.self)`).
+    ///   3. Walk up from the test bundle to find a sibling `.app`.
+    ///   4. The source tree (`projectRootURL`) — useful when running
+    ///      from a developer box where the source is reachable.
+    ///
+    /// This Bundle-based approach works in CI because the .strings files
+    /// are compiled into the app bundle's `.lproj` directories at build
+    /// time (the project uses `PBXFileSystemSynchronizedRootGroup`, so
+    /// they are auto-included without explicit build-phase entries).
     private func stringsFileURL(for language: String) -> URL? {
-        guard let projectRoot = self.projectRootURL else { return nil }
-        let relative = "Synapse Chat/Resources/\(language).lproj/Localizable.strings"
-        let url = projectRoot.appendingPathComponent(relative)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        let lproj = "\(language).lproj"
+
+        // 1. The host app bundle. `Bundle.url(forResource:withExtension:subdirectory:)`
+        //    knows to look inside `Contents/Resources/` on macOS and the
+        //    bundle root on iOS, so the same call works for both.
+        if let bundle = bestAppBundle,
+           let url = bundle.url(forResource: "Localizable",
+                                withExtension: "strings",
+                                subdirectory: lproj) {
+            return url
+        }
+
+        // Some build configurations flatten .lproj contents into the
+        // bundle root. In that case the subdirectory form fails but the
+        // file is still discoverable via the localizations API; we then
+        // disambiguate by checking that the returned path's parent
+        // directory is the requested `.lproj`.
+        if let bundle = bestAppBundle,
+           let url = bundle.url(forResource: "Localizable",
+                                withExtension: "strings") {
+            if url.deletingLastPathComponent().lastPathComponent == lproj {
+                return url
+            }
+        }
+
+        // 2. The test bundle itself.
+        let testBundle = Bundle(for: LocalizationTests.self)
+        if let url = testBundle.url(forResource: "Localizable",
+                                    withExtension: "strings",
+                                    subdirectory: lproj) {
+            return url
+        }
+
+        // 3. Walk up from the test bundle to find a sibling `.app`.
+        if let appURL = self.appBundleURL,
+           let appBundle = Bundle(url: appURL),
+           let url = appBundle.url(forResource: "Localizable",
+                                   withExtension: "strings",
+                                   subdirectory: lproj) {
+            return url
+        }
+
+        // 4. Fall back to the source tree (developer-machine convenience).
+        if let projectRoot = self.projectRootURL {
+            let relative = "Synapse Chat/Resources/\(language).lproj/Localizable.strings"
+            let url = projectRoot.appendingPathComponent(relative)
+            if FileManager.default.fileExists(atPath: url.path) {
+                return url
+            }
+        }
+        return nil
     }
 
-    /// Walks up from the test bundle's location until it finds a directory
-    /// that contains both `Synapse Chat.xcodeproj` and `Synapse Chat/`.
-    /// Caches the result for the duration of the test run.
+    /// The most appropriate bundle for locating compiled `.strings` files.
+    /// Prefers `Bundle.main` (the test-host app), then walks up to a
+    /// sibling `.app`, then falls back to the test bundle.
+    private var bestAppBundle: Bundle? {
+        // Hosted test setup: Bundle.main is the app under test.
+        if Bundle.main.bundlePath.hasSuffix(".app") {
+            return Bundle.main
+        }
+        // Walk up from the test bundle to find a sibling `.app` bundle.
+        if let appURL = self.appBundleURL, let bundle = Bundle(url: appURL) {
+            return bundle
+        }
+        // Last resort: the test bundle itself (some setups copy .strings in).
+        return Bundle(for: LocalizationTests.self)
+    }
+
+    /// Walks up from the test bundle's location looking for a sibling
+    /// `.app` bundle. Caches the result for the duration of the test run.
     ///
-    /// In CI environments where the source tree is not accessible from the
-    /// test bundle's DerivedData location, this returns `nil` and the
-    /// tests that depend on source-tree access are skipped (not failed).
+    /// In CI environments where the source tree isn't reachable from
+    /// DerivedData, this still lets us find the host app's compiled
+    /// `.strings` files.
+    private lazy var appBundleURL: URL? = {
+        var url = Bundle(for: LocalizationTests.self).bundleURL
+        for _ in 0..<10 {
+            // Direct hit
+            if url.pathExtension == "app" {
+                return url
+            }
+            // Look for a sibling `.app` inside this directory.
+            if let entries = try? FileManager.default.contentsOfDirectory(atPath: url.path) {
+                for entry in entries where entry.hasSuffix(".app") {
+                    let candidate = url.appendingPathComponent(entry)
+                    if Bundle(url: candidate) != nil {
+                        return candidate
+                    }
+                }
+            }
+            url = url.deletingLastPathComponent()
+        }
+        return nil
+    }()
+
+    /// Walks up from the test bundle's location until it finds a directory
+    /// containing `Synapse Chat.xcodeproj`. Caches the result for the
+    /// duration of the test run.
+    ///
+    /// Used as a fallback for source-tree scanning (`referencedKeysInSource`).
+    /// Returns `nil` in CI environments where the source tree isn't
+    /// reachable from DerivedData — callers handle that case gracefully
+    /// (typically by returning an empty key set so the test still runs
+    /// and verifies key parity / non-empty values across languages).
     private lazy var projectRootURL: URL? = {
-        // Start from the test bundle's location and walk up.
-        let bundleURL = Bundle(for: LocalizationTests.self).bundleURL
-        var url = bundleURL
+        var url = Bundle(for: LocalizationTests.self).bundleURL
         for _ in 0..<10 {
             let probe = url.appendingPathComponent("Synapse Chat.xcodeproj")
             if FileManager.default.fileExists(atPath: probe.path) {
                 return url
             }
-            // Also try sibling of build products dir (Common in DerivedData).
-            let probe2 = url.appendingPathComponent("Synapse Chat")
-                .appendingPathComponent("Resources")
-                .appendingPathComponent("en.lproj")
-                .appendingPathComponent("Localizable.strings")
-            if FileManager.default.fileExists(atPath: probe2.path) {
-                return url
-            }
             url = url.deletingLastPathComponent()
         }
-        // Could not find project root — tests that need source-tree
-        // access will be skipped.
         return nil
     }()
 
+    /// Returns the set of language codes whose `.lproj` directories are
+    /// discoverable in the host app bundle (or, as a fallback, in the
+    /// source tree). Returns an empty set if nothing was found.
+    ///
+    /// Looks in both the iOS-style `<App>.app/<lang>.lproj/` location
+    /// and the macOS-style `<App>.app/Contents/Resources/<lang>.lproj/`
+    /// location, then falls back to the source tree, then to
+    /// `Bundle.localizations`.
+    private func discoverOnDiskLanguages() -> Set<String> {
+        var languages: Set<String> = []
+
+        if let bundle = bestAppBundle {
+            let bundleURL = bundle.bundleURL
+            let candidateDirs: [URL] = [
+                bundleURL,
+                bundleURL.appendingPathComponent("Contents").appendingPathComponent("Resources")
+            ]
+            for dir in candidateDirs {
+                guard let entries = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else {
+                    continue
+                }
+                for entry in entries where entry.hasSuffix(".lproj") {
+                    languages.insert(String(entry.dropLast(".lproj".count)))
+                }
+            }
+        }
+
+        if languages.isEmpty, let root = projectRootURL {
+            let resourcesURL = root
+                .appendingPathComponent("Synapse Chat")
+                .appendingPathComponent("Resources")
+            if let entries = try? FileManager.default.contentsOfDirectory(atPath: resourcesURL.path) {
+                for entry in entries where entry.hasSuffix(".lproj") {
+                    languages.insert(String(entry.dropLast(".lproj".count)))
+                }
+            }
+        }
+
+        if languages.isEmpty, let bundle = bestAppBundle {
+            // `Bundle.localizations` includes the development language
+            // and (sometimes) "Base"; filter the latter out.
+            languages = Set(bundle.localizations.filter { $0 != "Base" })
+        }
+
+        return languages
+    }
+
     /// Parses a `.strings` file into a `[String: String]` dictionary of
-    /// key → value. Lines starting with `/*` (comments) and blank lines
-    /// are ignored. The standard `"key" = "value";` syntax is matched
-    /// with a simple regex; escaped quotes inside values are honored.
+    /// key → value.
+    ///
+    /// Handles both the human-readable text format (`"key" = "value";`)
+    /// and the binary/XML plist formats that Xcode may emit depending on
+    /// `STRINGS_FILE_OUTPUT_FORMAT`. The text format is parsed with a
+    /// simple regex that honors escaped quotes inside values; lines
+    /// starting with `/*` (comments) and blank lines are ignored.
     private func parseStringsFile(at url: URL) throws -> [String: String] {
         let data = try Data(contentsOf: url)
+
+        // 1. Binary / XML plist — try `PropertyListSerialization` first.
+        //    This handles the case where Xcode compiled the .strings file
+        //    to a binary plist (some build configurations do this for
+        //    smaller bundles / faster loads).
+        if let plist = try? PropertyListSerialization.propertyList(
+            from: data,
+            options: [],
+            format: nil
+        ) as? [String: String] {
+            return plist
+        }
+        // Be defensive: a plist with non-string values (rare for .strings)
+        // is coerced to strings so the test still runs.
+        if let plist = try? PropertyListSerialization.propertyList(
+            from: data,
+            options: [],
+            format: nil
+        ) as? [String: Any] {
+            return plist.mapValues { "\($0)" }
+        }
+
+        // 2. Text format — fall back to UTF-8 + regex parsing.
         guard let content = String(data: data, encoding: .utf8) else {
             throw NSError(domain: "LocalizationTests", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "File is not UTF-8: \(url.path)"])
@@ -196,7 +360,6 @@ final class LocalizationTests: XCTestCase {
     /// Test 1: every key referenced in Swift source must exist in the
     /// English `Localizable.strings` file.
     func testEveryReferencedKeyExistsInEnglishFile() throws {
-        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
         guard let enURL = stringsFileURL(for: "en") else {
             XCTFail("English Localizable.strings not found at expected path")
             return
@@ -238,7 +401,6 @@ final class LocalizationTests: XCTestCase {
 
     /// Test 2: all 20 language files must have the identical set of keys.
     func testAllLanguageFilesHaveSameKeySet() throws {
-        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
         guard let enURL = stringsFileURL(for: "en") else {
             XCTFail("English Localizable.strings not found")
             return
@@ -282,7 +444,6 @@ final class LocalizationTests: XCTestCase {
 
     /// Test 3: no translation value may be empty.
     func testNoEmptyTranslationValues() throws {
-        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
         var failures: [String] = []
         for lang in Self.supportedLanguages {
             guard let url = stringsFileURL(for: lang) else {
@@ -311,21 +472,11 @@ final class LocalizationTests: XCTestCase {
     /// directory list. Catches drift if a new language is added to the
     /// filesystem but not to `LanguageCatalog` or vice versa.
     func testSupportedLanguagesMatchOnDisk() throws {
-        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
-        guard let root = projectRootURL else { return }
-        let resourcesURL = root
-            .appendingPathComponent("Synapse Chat")
-            .appendingPathComponent("Resources")
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: resourcesURL.path, isDirectory: &isDir),
-              isDir.boolValue else {
-            XCTFail("Resources directory not found at \(resourcesURL.path)")
-            return
-        }
-        let onDiskLanguages: Set<String> = Set(try FileManager.default
-            .contentsOfDirectory(atPath: resourcesURL.path)
-            .filter { $0.hasSuffix(".lproj") }
-            .map { String($0.dropLast(".lproj".count)) })
+        // Discover the .lproj directories actually shipped in the host
+        // app bundle (CI-safe — does not require source-tree access).
+        let onDiskLanguages = discoverOnDiskLanguages()
+        XCTAssertFalse(onDiskLanguages.isEmpty,
+                       "Could not discover any .lproj directories in the app bundle or source tree.")
         let catalogLanguages = Set(Self.supportedLanguages)
         XCTAssertEqual(onDiskLanguages, catalogLanguages,
                        "On-disk .lproj directories must match LocalizationTests.supportedLanguages")
@@ -338,13 +489,21 @@ final class LocalizationTests: XCTestCase {
         let supportedSet = Set(Self.supportedLanguages)
         XCTAssertEqual(catalogCodes, supportedSet,
                        "LanguageCatalog.all codes must match LocalizationTests.supportedLanguages")
+
+        // Also verify that every catalog code has an actual .lproj on
+        // disk (compiled into the host app bundle). Falls back to the
+        // source tree if the bundle scan yields nothing.
+        let onDiskLanguages = discoverOnDiskLanguages()
+        if !onDiskLanguages.isEmpty {
+            XCTAssertEqual(catalogCodes, onDiskLanguages,
+                           "LanguageCatalog.all codes must match the .lproj directories shipped in the app bundle")
+        }
     }
 
     /// Test 6: the count of keys in the English file matches the
     /// expected baseline. This catches accidental key deletions.
     /// Update the expected count when intentionally adding new keys.
     func testEnglishKeyCountBaseline() throws {
-        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
         guard let enURL = stringsFileURL(for: "en") else {
             XCTFail("English Localizable.strings not found")
             return
@@ -365,14 +524,15 @@ final class LocalizationTests: XCTestCase {
 
     // MARK: - Test-Coverage Review additions (Zyklus H)
 
-    /// Test 7: every `.strings` file must be parseable as valid UTF-8.
-    /// The existing `parseStringsFile` helper already assumes UTF-8 —
+    /// Test 7: every `.strings` file must be parseable as valid UTF-8
+    /// (text format) OR as a binary/XML plist (which Xcode may emit
+    /// depending on `STRINGS_FILE_OUTPUT_FORMAT`). The existing
+    /// `parseStringsFile` helper falls back from plist to UTF-8 text —
     /// if a future translator's editor saves the file as UTF-16 or
-    /// latin-1, the silent fall-through to `nil` would mask the
-    /// regression as "no translations found". This test surfaces the
-    /// encoding mismatch explicitly.
+    /// latin-1 (and the file is not a plist), the silent fall-through
+    /// to `nil` would mask the regression as "no translations found".
+    /// This test surfaces the encoding mismatch explicitly.
     func testAllStringsFilesAreValidUTF8() throws {
-        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
         var failures: [String] = []
         for lang in Self.supportedLanguages {
             guard let url = stringsFileURL(for: lang) else {
@@ -380,14 +540,26 @@ final class LocalizationTests: XCTestCase {
                 continue
             }
             let data = try Data(contentsOf: url)
-            guard String(data: data, encoding: .utf8) != nil else {
-                failures.append("\(lang): not valid UTF-8 (\(url.lastPathComponent))")
-                continue
+
+            // Binary / XML plist .strings files are valid by construction;
+            // accept them without further encoding checks (other than the
+            // BOM check below, which would still be unusual for a plist).
+            let isPlist = PropertyListSerialization.propertyList(
+                from: data, options: [], format: nil
+            ) != nil
+
+            if !isPlist {
+                // Text-format .strings must be valid UTF-8.
+                guard String(data: data, encoding: .utf8) != nil else {
+                    failures.append("\(lang): not valid UTF-8 (\(url.lastPathComponent))")
+                    continue
+                }
             }
-            // Also reject files starting with a UTF-8 BOM — Xcode's
-            // `.strings` parser is tolerant of BOMs but `parseStringsFile`
-            // is not, and the convention is BOM-less UTF-8.
-            if data.starts(with: [0xEF, 0xBB, 0xBF]) {
+
+            // For text-format files, also reject a leading UTF-8 BOM —
+            // Xcode's `.strings` parser is tolerant of BOMs but the
+            // convention is BOM-less UTF-8.
+            if !isPlist, data.starts(with: [0xEF, 0xBB, 0xBF]) {
                 failures.append("\(lang): has a UTF-8 BOM — strip it (Xcode prefers BOM-less)")
             }
         }
@@ -406,7 +578,6 @@ final class LocalizationTests: XCTestCase {
     /// the duplicate-key check so a regression produces a clear,
     /// actionable message that names the offending key.
     func testNoDuplicateKeysInAnyStringsFile() throws {
-        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
         var failures: [String] = []
         for lang in Self.supportedLanguages {
             guard let url = stringsFileURL(for: lang) else { continue }
@@ -448,7 +619,6 @@ final class LocalizationTests: XCTestCase {
     /// will crash or produce garbage at runtime. This catches the
     /// classic "translator dropped the %@ by accident" bug.
     func testFormatSpecifiersMatchAcrossTranslations() throws {
-        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
         guard let enURL = stringsFileURL(for: "en") else {
             XCTFail("English Localizable.strings not found")
             return
@@ -501,7 +671,6 @@ final class LocalizationTests: XCTestCase {
     /// localization entirely — the test catches accidental drift toward
     /// raw-string keys.
     func testKeyNamingConventionIsLowercaseDotted() throws {
-        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
         guard let enURL = stringsFileURL(for: "en") else {
             XCTFail("English Localizable.strings not found")
             return
@@ -537,7 +706,6 @@ final class LocalizationTests: XCTestCase {
     /// blank label in the UI — confusing for users and indistinguishable
     /// from a missing translation.
     func testNoWhitespaceOnlyTranslationValues() throws {
-        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
         var failures: [String] = []
         for lang in Self.supportedLanguages {
             guard let url = stringsFileURL(for: lang) else { continue }
@@ -565,7 +733,6 @@ final class LocalizationTests: XCTestCase {
     /// Swift-idiomatic `"Welcome, %@!"`. The `${...}` form would be
     /// shown verbatim to the user.
     func testNoUnsubstitutedJavaScriptStylePlaceholders() throws {
-        try XCTSkipIf(projectRootURL == nil, "Project root not found — source-tree tests skipped in CI")
         var failures: [String] = []
         let pattern = #"\$\{[^}]+\}"#
         let regex = try NSRegularExpression(pattern: pattern, options: [])

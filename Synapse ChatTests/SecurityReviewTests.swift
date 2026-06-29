@@ -667,12 +667,13 @@ final class SecurityReviewTests: XCTestCase {
     /// wondering why push doesn't work.
     ///
     /// We use a short timeout (0.2s) so the test runs fast.
+    ///
+    /// NOTE: `registerForRemoteNotifications()` is iOS-only. On macOS
+    /// it's a no-op and the watchdog is never scheduled, so the entire
+    /// test is compiled out on non-iOS platforms.
+    #if os(iOS)
     @MainActor
     func testAPNsWatchdogFiresOnTimeout() async {
-        // NOTE: registerForRemoteNotifications() is iOS-only. On macOS
-        // it's a no-op and the watchdog is never scheduled. We skip
-        // this test on macOS.
-        #if os(iOS)
         let api = makeMockAPI()
         // Use a very short timeout so the test doesn't have to wait long.
         let pushManager = PushManager(api: api, apnsTimeout: 0.2)
@@ -690,16 +691,18 @@ final class SecurityReviewTests: XCTestCase {
 
         XCTAssertNotNil(pushManager.lastAPNsError,
                         "Watchdog must populate lastAPNsError when no token arrives in time")
-        #else
-        throw XCTSkip("APNS watchdog test is iOS-only")
-        #endif
     }
+    #endif
 
     /// Verifies that `setDeviceToken(_:)` cancels the watchdog —
     /// receiving a token means we don't want a timeout error.
+    ///
+    /// NOTE: Like `testAPNsWatchdogFiresOnTimeout`, this test is
+    /// compiled out on non-iOS platforms because the watchdog it
+    /// exercises is iOS-only.
+    #if os(iOS)
     @MainActor
     func testSetDeviceTokenCancelsWatchdog() async {
-        #if os(iOS)
         let api = makeMockAPI()
         api.keychain.save(token: "jwt-test")
         let pushManager = PushManager(api: api, apnsTimeout: 0.2)
@@ -718,10 +721,8 @@ final class SecurityReviewTests: XCTestCase {
                      "Receiving a token must cancel the watchdog — no timeout error should fire")
         XCTAssertNotNil(pushManager.deviceToken,
                         "Token must be stored")
-        #else
-        throw XCTSkip("APNS watchdog test is iOS-only")
-        #endif
     }
+    #endif
 
     /// Verifies that PushManager unsubscribes from the Synapse push
     /// gateway when `.synapseUserLoggedOut` is posted. Without this,

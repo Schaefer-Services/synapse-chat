@@ -562,8 +562,13 @@ final class Synapse_ChatTests: XCTestCase {
             _ = try await api.getChatStatus()
             XCTFail("Expected .httpError(500)")
         } catch let error as SynapseAPIError {
-            if case .httpError(let code) = error {
+            if case .httpError(let code, let snippet) = error {
                 XCTAssertEqual(code, 500)
+                // The body snippet is now carried on the error itself
+                // (previously it was only logged), so callers can
+                // surface it in a debug overlay without parsing logs.
+                XCTAssertEqual(snippet, "{\"error\":\"database connection failed\"}",
+                               "Body snippet must be carried on .httpError for debugging")
             } else {
                 XCTFail("Expected .httpError(500) but got \(error)")
             }
@@ -4893,7 +4898,7 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertFalse(SynapseAPIError.fileTooLarge.requiresReauth)
         XCTAssertFalse(SynapseAPIError.invalidResponse.requiresReauth)
         XCTAssertFalse(SynapseAPIError.invalidURL.requiresReauth)
-        XCTAssertFalse(SynapseAPIError.httpError(500).requiresReauth)
+        XCTAssertFalse(SynapseAPIError.httpError(500, nil).requiresReauth)
         XCTAssertFalse(SynapseAPIError.network("offline").requiresReauth)
         XCTAssertFalse(SynapseAPIError.decoding("bad").requiresReauth)
     }
@@ -5189,7 +5194,7 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertFalse(vm.isAuthError(SynapseAPIError.fileTooLarge))
         XCTAssertFalse(vm.isAuthError(SynapseAPIError.network("offline")))
         XCTAssertFalse(vm.isAuthError(SynapseAPIError.decoding("bad")))
-        XCTAssertFalse(vm.isAuthError(SynapseAPIError.httpError(500)))
+        XCTAssertFalse(vm.isAuthError(SynapseAPIError.httpError(500, nil)))
         // A non-SynapseAPIError must return false.
         XCTAssertFalse(vm.isAuthError(URLError(.notConnectedToInternet)))
     }
@@ -5201,7 +5206,7 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertTrue(vm.isNetworkError(SynapseAPIError.network("offline")))
         XCTAssertFalse(vm.isNetworkError(SynapseAPIError.notAuthenticated))
         XCTAssertFalse(vm.isNetworkError(SynapseAPIError.unauthorized))
-        XCTAssertFalse(vm.isNetworkError(SynapseAPIError.httpError(500)))
+        XCTAssertFalse(vm.isNetworkError(SynapseAPIError.httpError(500, nil)))
         XCTAssertFalse(vm.isNetworkError(URLError(.timedOut)))
     }
 

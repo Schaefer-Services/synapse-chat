@@ -112,8 +112,15 @@ nonisolated enum SynapseAPIError: LocalizedError, Equatable, Sendable {
     /// or invalid percent-encoding). Distinct from `.invalidResponse`
     /// which is about the *response*, not the request URL.
     case invalidURL
-    /// Any other non-2xx status code.
-    case httpError(Int)
+    /// Any other non-2xx status code. The associated `String?`
+    /// carries a snippet of the response body (first 500 characters,
+    /// truncated with "…") so callers (e.g. a debug overlay) can
+    /// surface *why* the server rejected the request without parsing
+    /// logs. `nil` when the response had no body. The snippet is **not**
+    /// included in `errorDescription` — end users should never see raw
+    /// server error bodies; it is only available programmatically and
+    /// via `os_log` / stdout in DEBUG.
+    case httpError(Int, String?)
     /// `URLError` or similar transport-level failure (offline, DNS, TLS, …).
     case network(String)
     /// JSON body did not match the expected Decodable shape.
@@ -131,7 +138,7 @@ nonisolated enum SynapseAPIError: LocalizedError, Equatable, Sendable {
         case .fileTooLarge:        return String(format: NSLocalizedString("api.error.file_too_large", comment: ""), SynapseAPI.maxAttachmentMB)
         case .invalidResponse:     return NSLocalizedString("api.error.invalid_response", comment: "")
         case .invalidURL:          return NSLocalizedString("api.error.invalid_url", comment: "")
-        case .httpError(let code): return String(format: NSLocalizedString("api.error.http_error", comment: ""), code)
+        case .httpError(let code, _): return String(format: NSLocalizedString("api.error.http_error", comment: ""), code)
         case .network(let msg):    return String(format: NSLocalizedString("api.error.network", comment: ""), msg)
         case .decoding(let msg):   return String(format: NSLocalizedString("api.error.decoding", comment: ""), msg)
         }
@@ -818,10 +825,13 @@ final class SynapseAPI: Sendable {
     /// Maps non-2xx status codes to the matching `SynapseAPIError`.
     ///
     /// When the backend returns a non-2xx with a body, we include a
-    /// snippet of the body (first 500 characters) in the thrown error.
-    /// This is critical for production debugging — without it, a 500
-    /// with `{"error":"db connection failed"}` becomes the opaque
-    /// `.httpError(500)` and the operator has no way to know why.
+    /// snippet of the body (first 500 characters) on the thrown
+    /// `.httpError(statusCode, snippet)` so callers (e.g. a debug
+    /// overlay) can surface *why* the server rejected the request
+    /// without parsing logs. Without this, a 500 with
+    /// `{"error":"db connection failed"}` would be the opaque
+    /// `.httpError(500, nil)` and the operator would have no way to
+    /// know why.
     nonisolated private func performRaw(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let data: Data
         let response: URLResponse
@@ -869,17 +879,13 @@ final class SynapseAPI: Sendable {
             throw SynapseAPIError.rateLimited
         default:
             // Include a body snippet so operators can see why the
-            // server rejected the request. In DEBUG the snippet is
-            // printed to stdout; in RELEASE it is logged via os_log
-            // so it lands in Console.app / device logs without being
-            // surfaced to the end user (who shouldn't see raw server
-            // error bodies).
-            //
-            // TODO: consider carrying the snippet on `.httpError` itself
-            // (e.g. `case httpError(Int, String?)`) so callers can
-            // surface it in a debug overlay without parsing logs. That's
-            // a breaking change to the public Equatable enum and is
-            // tracked separately.
+            // server rejected the request. The snippet is carried on
+            // `.httpError` itself so callers (e.g. a debug overlay)
+            // can surface it without parsing logs. In DEBUG it is
+            // also printed to stdout; in RELEASE it is logged via
+            // os_log so it lands in Console.app / device logs. It is
+            // never surfaced to the end user via `errorDescription` —
+            // raw server error bodies are operator-only.
             let snippet = bodySnippet()
             #if DEBUG
             if let snippet = snippet {
@@ -890,7 +896,7 @@ final class SynapseAPI: Sendable {
                 Logger.api.error("HTTP \(http.statusCode, privacy: .public) body: \(snippet, privacy: .public)")
             }
             #endif
-            throw SynapseAPIError.httpError(http.statusCode)
+            throw SynapseAPIError.httpError(http.statusCode, snippet)
         }
     }
 
