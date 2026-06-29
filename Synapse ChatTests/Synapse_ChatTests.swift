@@ -6430,7 +6430,7 @@ final class Synapse_ChatTests: XCTestCase {
         XCTAssertTrue(capturedContentType?.hasPrefix("multipart/form-data; boundary=") == true,
                       "sendMessageWithFiles must send multipart/form-data, got: \(capturedContentType ?? "nil")")
         XCTAssertNotNil(capturedBody, "Request body must be present")
-        XCTAssertTrue(capturedBody?.contains(Data("see attached".utf8)) == true,
+        XCTAssertTrue(capturedBody?.range(of: Data("see attached".utf8)) != nil,
                       "Multipart body must contain the text field value")
 
         // Verify the response was decoded via UploadResponse.toChatMessage().
