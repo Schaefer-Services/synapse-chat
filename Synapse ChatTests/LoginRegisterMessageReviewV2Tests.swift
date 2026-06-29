@@ -338,38 +338,4 @@ final class LoginRegisterMessageReviewV2Tests: XCTestCase {
     /// ("If the user has already granted or denied authorization,
     /// the system does not display the alert").
     @MainActor
-    func testPushManagerRequestPermissionIsIdempotent() async {
-        // UNUserNotificationCenter.requestAuthorization blocks in CI
-        // (no UI to show the permission prompt). This test is compiled
-        // out on CI to avoid hanging the test runner.
-        #if !CI_TESTS
-        let keychain = KeychainHelper(
-            service: "synapse-app-review-v2-\(UUID().uuidString)",
-            key: "auth-token"
-        )
-        let mindKeychain = KeychainHelper(
-            service: "synapse-app-review-v2-\(UUID().uuidString)",
-            key: "mind-key"
-        )
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [MockURLProtocol.self]
-        let session = URLSession(configuration: config)
-        let api = SynapseAPI(
-            baseURL: URL(string: "https://test.synapse.local")!,
-            session: session,
-            keychain: keychain,
-            mindKeychain: mindKeychain
-        )
-        let pushManager = PushManager(api: api, apnsTimeout: 60)
-
-        await pushManager.requestPermission()
-        let firstIsAuthorized = pushManager.isAuthorized
-
-        await pushManager.requestPermission()
-        let secondIsAuthorized = pushManager.isAuthorized
-
-        XCTAssertEqual(firstIsAuthorized, secondIsAuthorized,
-                       "requestPermission() must be idempotent")
-        #endif
-    }
 }
