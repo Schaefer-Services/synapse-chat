@@ -322,20 +322,4 @@ final class LoginRegisterMessageReviewV2Tests: XCTestCase {
         // separation.
     }
 
-    /// Companion: verifies that `PushManager.requestPermission()` is
-    /// idempotent — calling it twice in quick succession does not
-    /// throw, crash, or produce a second system permission prompt.
-    /// This is the safety net that means the historical duplicate
-    /// call (before Fix 3) was wasteful but not catastrophic, and
-    /// that any future regression of Fix 3 would likewise be
-    /// non-catastrophic.
-    ///
-    /// NOTE: We can't easily mock `UNUserNotificationCenter` in a unit
-    /// test (it's a system singleton), so this test only verifies
-    /// that `requestPermission()` completes without throwing when
-    /// called twice. The actual idempotence is guaranteed by Apple's
-    /// `UNUserNotificationCenter.requestAuthorization` documentation
-    /// ("If the user has already granted or denied authorization,
-    /// the system does not display the alert").
-    @MainActor
 }
