@@ -3984,25 +3984,36 @@ final class Synapse_ChatTests: XCTestCase {
     /// Companion test: messages already known (id below the high water
     /// mark) must still be deduplicated, even when they arrive out of
     /// order with new messages.
+    ///
+    /// **Mock routing note:** The previous implementation used a
+    /// `historyCallCount` counter to differentiate the initial
+    /// `loadHistory` call from the subsequent `pollForNewMessages` call.
+    /// This proved fragile on the iOS 17 simulator: under certain
+    /// timing conditions `URLSession` invokes `URLProtocol.startLoading`
+    /// more than once for a single `data(for:)` call (e.g. during auth
+    /// challenge probing), causing the counter to advance prematurely
+    /// and `loadHistory` to receive the poll response instead of the
+    /// initial history response. The fix routes on the URL query
+    /// string instead: `loadHistory` always omits `?since=`, while
+    /// `pollForNewMessages` always includes it. This is deterministic
+    /// regardless of how many times URLSession calls the protocol.
     @MainActor
     func testPollForNewMessagesDedupesAndAppendsMixedOrder() async throws {
         let api = makeMockAPI()
         api.keychain.save(token: "jwt-test")
 
-        // First load: messages 1-3.
-        // Poll: returns [5, 3, 4, 2] — 2 and 3 are duplicates, 4 and 5
-        // are new. Mixed order tests both dedup AND out-of-order append.
-        var historyCallCount = 0
+        // First load (no `?since=` query): messages 1-3.
+        // Poll (with `?since=` query): returns [5, 3, 4, 2] — 2 and 3 are
+        // duplicates, 4 and 5 are new. Mixed order tests both dedup AND
+        // out-of-order append.
         MockURLProtocol.handler = { request in
             let url = request.url!
             if request.url!.path.contains("/chat/history") {
-                historyCallCount += 1
-                let ids: [Int]
-                if historyCallCount == 1 {
-                    ids = [1, 2, 3]
-                } else {
-                    ids = [5, 3, 4, 2]
-                }
+                // `loadHistory()` calls `/chat/history?limit=200` (no since).
+                // `pollForNewMessages()` calls `/chat/history?since=X&limit=50`.
+                let query = request.url?.query ?? ""
+                let isPoll = query.contains("since=")
+                let ids: [Int] = isPoll ? [5, 3, 4, 2] : [1, 2, 3]
                 let messages = ids.map { self.messageJSON(id: $0) }
                 return MockURLProtocol.ok(
                     json: ["count": messages.count, "messages": messages],
