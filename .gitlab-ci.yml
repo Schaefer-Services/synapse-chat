@@ -5,10 +5,10 @@
 # Builds signed .ipa, runs XCTest, uploads to TestFlight.
 # =============================================================================
 include:
-  - project: schaeferms/ci-templates
+  - project: schaefer-services/ci-templates
     ref: main
     file: /templates/lint.yml
-  - project: schaeferms/ci-templates
+  - project: schaefer-services/ci-templates
     ref: main
     file: /templates/ios-xcode.yml
 
